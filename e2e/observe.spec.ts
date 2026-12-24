@@ -86,6 +86,32 @@ test.describe('빠른 기록 — 관찰', () => {
     await expect(page.getByText('이 기간에 탑승 기록이 없습니다')).toBeVisible()
   })
 
+  test('자주 탄 경로보다 관찰 시각의 시간대에 맞는 곳을 추천하고, 시각을 바꾸면 다시 고른다', async ({ page }) => {
+    await freeze(page, '2026-03-09T18:30:00+09:00')
+    const morning = Array.from({ length: 8 }, () => fakeTrip({ date: '2026-03-04', line: '1호선', boardPlace: '가역', alightPlace: '다역', boardTime: '08:00' }))
+    const evening = fakeTrip({ date: '2026-03-02', kind: 'observed', line: '2호선', boardPlace: '나역', boardTime: '18:20' })
+    await restoreBackup(page, { trips: [...morning, evening] })
+    await gotoApp(page, 'quick')
+    const rows = page.locator('.route-row')
+    await expect(rows.first()).toContainText('가역→다역')
+    await kindSeg(page).getByRole('button', { name: '관찰', exact: true }).click()
+    await expect(page.getByRole('heading', { name: '이 시간대 추천' })).toBeVisible()
+    await expect(rows).toHaveCount(1)
+    await expect(rows).toContainText('2호선 나역')
+    await expect(rows).toContainText('같은 요일·시간대 · 관찰 1회')
+
+    await page.getByRole('group', { name: '관찰 시각 설정' }).getByRole('button', { name: '수정' }).click()
+    await setTime(page, '관찰 시각', '08:10')
+    await expect(rows).toHaveCount(1)
+    await expect(rows).toContainText('1호선 가역')
+    await rows.click()
+    await expect(page.getByLabel('관찰역 직접 입력')).toHaveValue('가역')
+    await page.getByRole('button', { name: '관찰 기록 저장' }).click()
+    await expect(page.getByText('관찰 기록을 저장했습니다')).toBeVisible()
+    const saved = (await readDb<TripRow>(page, 'trips')).find((t) => t.kind === 'observed' && t.boardTime === '08:10')
+    expect(saved).toMatchObject({ line: '1호선', boardPlace: '가역', alightPlace: null, crowding: null })
+  })
+
   test('버스 관찰도 저장된다', async ({ page }) => {
     await gotoApp(page, 'quick')
     await kindSeg(page).getByRole('button', { name: '관찰', exact: true }).click()

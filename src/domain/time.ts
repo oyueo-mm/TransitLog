@@ -29,6 +29,12 @@ export function diffMinutes(from: string | null, to: string | null): number | nu
   return (b - a + 1440) % 1440
 }
 
+/** 하루 중 시각이 몇 분 떨어져 있는지 (앞뒤 구분 없이, 자정을 넘겨서도 가까운 쪽으로) */
+export function clockGap(a: string | null, b: string | null): number | null {
+  const gap = diffMinutes(a, b)
+  return gap === null ? null : Math.min(gap, 1440 - gap)
+}
+
 /** 날짜가 다른 두 시점 사이의 분 (음수면 0). 어제 시작한 탑승의 경과 시간을 하루로 잘라 내지 않기 위해 쓴다 */
 export function minutesSince(date: string, hm: string | null, now: Date): number | null {
   const m = parseHm(hm)

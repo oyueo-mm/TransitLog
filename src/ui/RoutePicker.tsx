@@ -42,6 +42,8 @@ export interface RoutePickerProps {
   boardLabel?: string
   /** 직전 하차역 추천 (승차역 칩 맨 앞, 점선) */
   prevAlight?: string | null
+  /** 'HH:mm'. 주면 그 시간대에 쓴 값을 추천 앞에 두고 지난 관찰 기록도 근거로 쓴다 (관찰 기록용) */
+  nearTime?: string
   na?: { trainOrigin: NaControl; trainDestination: NaControl }
 }
 
@@ -130,7 +132,7 @@ function PlaceField(props: {
 }
 
 export function RoutePicker(props: RoutePickerProps) {
-  const { value: v, history, onChange } = props
+  const { value: v, history, onChange, nearTime } = props
   const idp = useId()
   const [otherOpen, setOtherOpen] = useState(false)
   const isBus = v.mode === 'bus'
@@ -146,22 +148,22 @@ export function RoutePicker(props: RoutePickerProps) {
   }
 
   const otherLines = useMemo(
-    () => rankedValues(history, (t) => t.line, (t) => t.mode === v.mode && !buttonLines.includes(t.line ?? ''), 8),
-    [history, v.mode, buttonLines],
+    () => rankedValues(history, (t) => t.line, (t) => t.mode === v.mode && !buttonLines.includes(t.line ?? ''), 8, nearTime),
+    [history, v.mode, buttonLines, nearTime],
   )
   const knownLines = useMemo(() => [...new Set([...(isBus ? [] : KNOWN_LINES), ...history.filter((t) => t.mode === v.mode).map((t) => t.line).filter((x): x is string => !!x)])], [history, v.mode, isBus])
 
   const board = useMemo(
-    () => suggestStations(history, { mode: v.mode, line: v.line, role: 'board' }),
-    [history, v.mode, v.line],
+    () => suggestStations(history, { mode: v.mode, line: v.line, role: 'board', nearTime }),
+    [history, v.mode, v.line, nearTime],
   )
   const alight = useMemo(
     () => suggestStations(history, { mode: v.mode, line: v.line, role: 'alight', boardPlace: v.boardPlace, exclude: v.boardPlace }),
     [history, v.mode, v.line, v.boardPlace],
   )
-  const origins = useMemo(() => suggestTrainEnds(history, { line: v.line, role: 'origin', boardPlace: v.boardPlace }), [history, v.line, v.boardPlace])
-  const dests = useMemo(() => suggestTrainEnds(history, { line: v.line, role: 'destination', boardPlace: v.boardPlace }), [history, v.line, v.boardPlace])
-  const pairs = useMemo(() => suggestTrainPairs(history, { line: v.line, boardPlace: v.boardPlace }), [history, v.line, v.boardPlace])
+  const origins = useMemo(() => suggestTrainEnds(history, { line: v.line, role: 'origin', boardPlace: v.boardPlace, nearTime }), [history, v.line, v.boardPlace, nearTime])
+  const dests = useMemo(() => suggestTrainEnds(history, { line: v.line, role: 'destination', boardPlace: v.boardPlace, nearTime }), [history, v.line, v.boardPlace, nearTime])
+  const pairs = useMemo(() => suggestTrainPairs(history, { line: v.line, boardPlace: v.boardPlace, nearTime }), [history, v.line, v.boardPlace, nearTime])
   const knownPlaces = useMemo(() => knownStations(history, props.historyEvents ?? []), [history, props.historyEvents])
   const knownEnds = useMemo(() => knownTrainEnds(history), [history])
 
@@ -179,7 +181,7 @@ export function RoutePicker(props: RoutePickerProps) {
         </div>
         {isBus ? (
           <div role="group" aria-label="버스 번호 선택" className="chips">
-            {rankedValues(history, (t) => t.line, (t) => t.mode === 'bus', 8).map((r) => (
+            {rankedValues(history, (t) => t.line, (t) => t.mode === 'bus', 8, nearTime).map((r) => (
               <Chip key={r.value} value={r.value} selected={v.line === r.value} tone="suggest" onSelect={() => changeLine(v.line === r.value ? null : r.value)}>
                 {r.value}
               </Chip>

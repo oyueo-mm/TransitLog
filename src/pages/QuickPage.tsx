@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { getSetting, saveTrip, setSetting, startRide, touchTemplate } from '../db/repo'
-import { suggestBoardFromPrevAlight, suggestPositions, suggestRoutes, type RouteSuggestion, type SuggestedFields } from '../domain/recommend'
+import { suggestBoardFromPrevAlight, suggestObservations, suggestPositions, suggestRoutes, type RouteSuggestion, type SuggestedFields } from '../domain/recommend'
 import { canonicalName, formatTrainRoute, sameStation } from '../domain/stations'
 import { knownStations, suggestSeatPlaces } from '../domain/suggest'
 import { nowHm, todayStr } from '../domain/time'
@@ -95,7 +95,10 @@ function StartPanel() {
   const all = useMemo(() => trips ?? [], [trips])
   const evs = useMemo(() => allEvents ?? [], [allEvents])
   const hm = nowHm()
+  // 관찰은 전체 횟수나 마지막 경로가 아니라 관찰 시각의 시간대로 추천한다
+  const observeHm = observing ? (timeOverride ?? hm) : undefined
   const suggestions = useMemo(() => {
+    if (observeHm) return suggestObservations(route.line ? all.filter((t) => t.line === route.line) : all, { today: todayStr(), hm: observeHm, mode })
     const list = suggestRoutes(all, templates ?? [], { now, nowHm: hm, mode }, 12)
     if (last && last.mode === mode) {
       // 하차역을 비워 둔 '지난번 경로'가 같은 노선·승차역의 추천과 겹치면 한 번만 보여 준다
@@ -107,7 +110,7 @@ function StartPanel() {
     return (route.line ? list.filter((s) => !s.fields.line || s.fields.line === route.line) : list).slice(0, 5)
     // 분 단위 시각이 바뀌면 같은 시간대 추천을 갱신
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [all.length, templates, mode, hm, last, route.line])
+  }, [all, templates, mode, hm, observeHm, last, route.line])
 
   // 바로 탑승 카드: 고른 경로 > 방금 내린 뒤 갈아탈 경로 > 이 요일·시간대에 자주 탄 경로
   const picked = !!(route.line || route.boardPlace)
@@ -270,7 +273,7 @@ function StartPanel() {
       {express && <ExpressCard express={express} trips={all} events={evs} onStart={startExpress} />}
 
       {suggestions.length > 0 && (
-        <Section title="자주 타는 경로">
+        <Section title={observing ? '이 시간대 추천' : '자주 타는 경로'}>
           <div className="route-list">
             {(allRoutes ? suggestions : suggestions.slice(0, 3)).map((s) => (
               <button key={s.key} type="button" className={`route-row ${copied === s.label ? 'is-on' : ''}`} style={lineVar(s.fields.line, s.fields.mode)} aria-pressed={copied === s.label} onClick={() => apply(s)}>
@@ -286,7 +289,7 @@ function StartPanel() {
           )}
           {copied && (
             <p className="hint tight">
-              ‘{copied}’ 경로를 가져왔어요. 아래에서 바꿀 수 있고, <strong>좌석 상태와 혼잡도는 지금 상황을 직접 선택</strong>해 주세요.
+              ‘{copied}’ {observing ? '값을' : '경로를'} 가져왔어요. 아래에서 바꿀 수 있고, <strong>{observing ? '혼잡도' : '좌석 상태와 혼잡도'}는 지금 상황을 직접 선택</strong>해 주세요.
             </p>
           )}
         </Section>
@@ -303,6 +306,7 @@ function StartPanel() {
             clearOnLineChange
             prevAlight={observing ? null : prevAlight}
             showAlight={!observing}
+            nearTime={observeHm}
             boardLabel={observing ? '관찰' : undefined}
             onChange={(p) => patch(p)}
           />

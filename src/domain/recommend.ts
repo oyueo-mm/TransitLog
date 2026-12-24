@@ -1,5 +1,5 @@
-import { parseHm, weekdayIndex, diffMinutes } from './time'
-import { sameStation } from './stations'
+import { clockGap, parseHm, weekdayIndex, diffMinutes } from './time'
+import { sameStation, stationKey } from './stations'
 import type { Mode, RouteTemplate, Trip, TripDraft } from './types'
 
 /**
@@ -163,6 +163,61 @@ export function suggestRoutes(trips: Trip[], templates: RouteTemplate[], ctx: Re
   return out.sort((a, b) => b.score - a.score).slice(0, limit)
 }
 
+/** 관찰 추천에서 '비슷한 시간대'로 보는 범위(분) */
+const NEAR_MINUTES = 60
+
+export function isNear(t: Pick<Trip, 'boardTime'>, hm: string | undefined): boolean {
+  const gap = hm ? clockGap(t.boardTime, hm) : null
+  return gap !== null && gap <= NEAR_MINUTES
+}
+
+/**
+ * 관찰할 노선·장소 추천. 전체 횟수가 아니라 관찰 시각 ±60분 안의 기록만 근거로 삼는다.
+ * 기록마다 시각이 가까울수록, 같은 요일일수록, 최근일수록(60일마다 절반), 탑승보다 관찰일수록 크게 센다.
+ * 그 시간대의 기록이 없으면 아무것도 추천하지 않는다.
+ */
+export function suggestObservations(trips: Trip[], ctx: { today: string; hm: string; mode: Mode }, limit = 5): RouteSuggestion[] {
+  const wd = weekdayIndex(ctx.today)
+  const groups = new Map<string, { trips: Trip[]; score: number; sameWd: boolean }>()
+  for (const t of trips) {
+    if ((t.kind !== 'ride' && t.kind !== 'observed') || t.mode !== ctx.mode || (!t.line && !t.boardPlace)) continue
+    const gap = clockGap(t.boardTime, ctx.hm)
+    if (gap === null || gap > NEAR_MINUTES) continue
+    const sameWd = weekdayIndex(t.date) === wd
+    const ageDays = Math.max(0, (Date.parse(ctx.today) - Date.parse(t.date)) / 86_400_000)
+    const weight = (1 - gap / (NEAR_MINUTES + 1)) * (sameWd ? 1.5 : 1) * (t.kind === 'observed' ? 2 : 1) * 0.5 ** (ageDays / 60)
+    const key = [t.line ?? '', stationKey(t.boardPlace), stationKey(t.trainDestination)].join('|')
+    const g = groups.get(key) ?? { trips: [], score: 0, sameWd: false }
+    g.trips.push(t)
+    g.score += weight
+    g.sameWd ||= sameWd
+    groups.set(key, g)
+  }
+  return [...groups]
+    .map(([key, g]) => {
+      const fields = {
+        mode: ctx.mode,
+        line: g.trips[0].line,
+        boardPlace: mostCommon(g.trips.map((t) => t.boardPlace)),
+        trainOrigin: mostCommon(g.trips.map((t) => t.trainOrigin)),
+        trainDestination: mostCommon(g.trips.map((t) => t.trainDestination)),
+      }
+      const observed = g.trips.filter((t) => t.kind === 'observed').length
+      const ridden = g.trips.length - observed
+      const counts = [observed && `관찰 ${observed}회`, ridden && `탑승 ${ridden}회`].filter(Boolean).join(', ')
+      return {
+        key: `obs:${key}`,
+        label: [fields.line, fields.boardPlace, fields.trainDestination && `${fields.trainDestination}행`].filter(Boolean).join(' '),
+        fields,
+        count: g.trips.length,
+        score: g.score,
+        reasons: [g.sameWd ? '같은 요일·시간대' : '비슷한 시간대', counts],
+      }
+    })
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+}
+
 export interface Ranked {
   value: string
   count: number
@@ -174,17 +229,19 @@ export function rankedValues(
   pick: (t: Trip) => string | null,
   filter: (t: Trip) => boolean = () => true,
   limit = 8,
+  /** 'HH:mm' 을 주면 그 시간대에 쓴 값을 앞에 둔다 */
+  nearTime?: string,
 ): Ranked[] {
-  const m = new Map<string, { count: number; last: number }>()
+  const m = new Map<string, { count: number; last: number; near: number }>()
   for (const t of trips) {
     if (!filter(t)) continue
     const v = pick(t)
     if (!v) continue
     const cur = m.get(v)
-    m.set(v, { count: (cur?.count ?? 0) + 1, last: Math.max(cur?.last ?? 0, t.createdAt) })
+    m.set(v, { count: (cur?.count ?? 0) + 1, last: Math.max(cur?.last ?? 0, t.createdAt), near: (cur?.near ?? 0) + (isNear(t, nearTime) ? 1 : 0) })
   }
   return [...m.entries()]
-    .sort((a, b) => b[1].count - a[1].count || b[1].last - a[1].last)
+    .sort((a, b) => b[1].near - a[1].near || b[1].count - a[1].count || b[1].last - a[1].last)
     .slice(0, limit)
     .map(([value, { count }]) => ({ value, count }))
 }
