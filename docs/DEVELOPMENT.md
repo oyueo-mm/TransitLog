@@ -39,6 +39,7 @@ README 의 그림은 모두 **가상 데이터**입니다. 화면을 바꾸면 �
 ```bash
 npm run build && npx vite preview --port 4173   # 다른 터미널에서
 npm run screenshots                             # docs/images 갱신
+npm run demo-gif                                # README 시연 영상 갱신 (ffmpeg 필요)
 npm run --silent demo-data > private/demo.json  # 직접 눌러 볼 가상 기록 한 학년치 (설정·백업 → 복원, 기록이 없는 브라우저에서)
 ```
 

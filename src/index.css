@@ -1990,3 +1990,14 @@ a.recap-link:active { background: var(--accent); }
 .flow-key, .flow-lines { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0; padding: 0; list-style: none; font-size: .88rem; }
 .flow-key i { display: inline-block; width: 12px; height: 12px; border-radius: 4px; vertical-align: -1px; }
 .flow-table summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--muted); font-size: .9rem; }
+
+/* 첫 방문 설치 안내 */
+.install-pop { position: fixed; left: 50%; bottom: calc(var(--nav-h) + 12px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 18; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: center; width: min(440px, calc(100% - 2 * var(--gutter))); padding: 18px; background: var(--bg); border: 1px solid var(--border); border-radius: 22px; box-shadow: 0 12px 36px rgb(20 28 48 / 24%); animation: install-in .25s ease-out; }
+.install-pop img { border-radius: 13px; }
+.install-pop h2 { margin: 0 0 4px; font-size: 1.05rem; }
+.install-pop p { margin: 0; color: var(--muted); font-size: .92rem; line-height: 1.5; word-break: keep-all; }
+.install-actions { grid-column: 1 / -1; display: flex; gap: 8px; }
+.install-actions button { flex: 1; margin: 0; }
+.inline-icon { vertical-align: -3px; }
+@keyframes install-in { from { opacity: 0; transform: translate(-50%, 16px); } }
+@media (prefers-reduced-motion: reduce) { .install-pop { animation: none; } }

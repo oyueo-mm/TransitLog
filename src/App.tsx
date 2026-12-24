@@ -14,6 +14,7 @@ import { ToastView } from './ui/common'
 import { isDemo } from './demo'
 import { AlightCleanup, AlightWatch } from './ui/AlightWatch'
 import { ErrorBoundary } from './ui/ErrorBoundary'
+import { InstallPrompt } from './ui/InstallPrompt'
 import { useUpdateReady } from './ui/appUpdate'
 import { useOngoing, useToastHost } from './ui/hooks'
 
@@ -81,6 +82,7 @@ function Shell() {
         </Routes>
         </ErrorBoundary>
       </main>
+      {pathname === '/' && <InstallPrompt />}
       <ToastView toast={toastState} />
       <nav className="bottom-nav" aria-label="주요 메뉴">
         {NAV.map((n) => (

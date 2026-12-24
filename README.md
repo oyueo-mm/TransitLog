@@ -16,6 +16,12 @@
 
 로그인도 서버도 없습니다. 설치하지 않아도 [예시 기록](https://oyueo-mm.github.io/TransitLog/?demo#/stats?view=flow)으로 먼저 둘러볼 수 있고, 홈 화면에 추가하면 지하철에서 연결이 끊겨도 기록할 수 있습니다.
 
+## 20초 시연
+
+<p align="center">
+  <a href="https://oyueo-mm.github.io/TransitLog/?demo"><img src="docs/images/demo.gif" width="820" alt="시연 영상: 서서 바로 탑승을 누르고, 6분 뒤 앉았다를 누르고, 하차를 기록한 다음 통계의 흐름과 통학 결산을 본다"></a>
+</p>
+
 ## 한눈에 보기
 
 | 🚇 바로 탑승 | 🔔 하차 알림 | 🌊 통학의 흐름 | 🎓 통학 결산 |
@@ -39,7 +45,7 @@
 
 ## 시작하기
 
-1. [앱](https://oyueo-mm.github.io/TransitLog/)을 열고 설치합니다. Android Chrome은 메뉴 ⋮ → **홈 화면에 추가**, PC Chrome·Edge는 주소창의 **설치** 아이콘입니다.
+1. [앱](https://oyueo-mm.github.io/TransitLog/)을 열고 처음 뜨는 안내에서 **설치**를 누릅니다. iPhone은 공유 버튼 → **홈 화면에 추가**입니다. 안내를 닫았다면 `설정·백업 → 앱으로 설치`에서 할 수 있습니다.
 2. **빠른 기록**에서 노선과 역을 고르고 좌석 상태를 누른 뒤 `지금 탑승`을 누릅니다.
 3. 같은 경로를 두 번 이상 타면 다음부터는 `바로 탑승` 카드가 나옵니다.
 

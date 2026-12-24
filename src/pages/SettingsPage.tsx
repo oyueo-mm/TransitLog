@@ -19,6 +19,8 @@ import { SyncSection } from '../ui/SyncSection'
 import { isDemo } from '../demo'
 import { askAlertPermission, setAlertPref, useAlertState, type AlertPref } from '../ui/alightAlert'
 import { toast, useAllTrips, useSetting, useTemplates } from '../ui/hooks'
+import { IosInstallSteps } from '../ui/InstallPrompt'
+import { install, useInstall } from '../ui/install'
 import { getThemePref, setThemePref, type ThemePref } from '../ui/theme'
 import { SCHEMA_VERSION } from '../domain/types'
 
@@ -47,6 +49,27 @@ function AlertSettings() {
       )}
       {permission === 'denied' && <p className="notice warn">브라우저에서 이 사이트의 알림이 막혀 있습니다. 사이트 설정에서 허용하면 알림창에도 표시됩니다.</p>}
       <p className="hint">휴대폰 화면이 꺼져 있거나 다른 앱을 오래 쓰면 진동이 늦거나 울리지 않을 수 있습니다. 대신 타는 동안 알림창에 ‘탑승 중’이 남아 있어 거기서 바로 하차를 기록할 수 있습니다.</p>
+    </Section>
+  )
+}
+
+function InstallSettings() {
+  const state = useInstall()
+  if (state === 'installed') return null
+  return (
+    <Section title="앱으로 설치">
+      {state === 'ready' && (
+        <button type="button" className="btn-primary" onClick={() => void install()}>
+          홈 화면에 설치
+        </button>
+      )}
+      {state === 'ios' && (
+        <>
+          <p><IosInstallSteps /></p>
+          <p className="hint">iPhone·iPad에서는 설치한 앱과 브라우저의 기록이 따로 저장됩니다. 이미 남긴 기록은 먼저 백업 파일로 저장한 뒤 설치한 앱에서 복원하세요.</p>
+        </>
+      )}
+      {state === 'none' && <p>브라우저 메뉴의 <strong>앱 설치</strong> 또는 <strong>홈 화면에 추가</strong>로 설치할 수 있습니다. 이미 설치했다면 홈 화면에서 열어 주세요.</p>}
     </Section>
   )
 }
@@ -216,6 +239,8 @@ export function SettingsPage() {
       <AlertSettings />
 
       {!isDemo && <SyncSection />}
+
+      <InstallSettings />
 
       <Section title="기존 노트 가져오기">
         <p>Samsung Notes에서 내보낸 PDF나 텍스트를 기록으로 옮깁니다. 확인하고 승인한 것만 저장합니다.</p>

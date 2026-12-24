@@ -6,9 +6,13 @@ import { isDemo, seedDemo } from './demo'
 import { startSync } from './sync/instance'
 import { listenRideNotice } from './ui/alightAlert'
 import { startAppUpdate } from './ui/appUpdate'
+import { startInstall } from './ui/install'
 import { startTheme } from './ui/theme'
 
 startTheme()
+
+// 설치 신호는 화면을 그리기 전에 올 수 있어 먼저 듣는다
+startInstall()
 
 // 오프라인 사용을 위한 서비스 워커와 새 버전 적용
 startAppUpdate()
