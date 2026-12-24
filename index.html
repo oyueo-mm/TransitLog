@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#eff1f5" />
+    <meta name="description" content="오늘은 앉아서 갔을까, 서서 갔을까? 버튼 한 번으로 남기는 지하철·버스 통학 기록 앱. 로그인 없이 이 기기에만 저장합니다." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="TransitLog" />
+    <meta property="og:title" content="TransitLog — 버튼 한 번으로 남기는 통학 일지" />
+    <meta property="og:description" content="오늘은 앉아서 갔을까, 서서 갔을까? 한 학기의 통학을 흐름과 결산으로 돌아보세요." />
+    <meta property="og:url" content="https://oyueo-mm.github.io/TransitLog/" />
+    <meta property="og:image" content="https://oyueo-mm.github.io/TransitLog/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:locale" content="ko_KR" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script>
+      // 첫 페인트 전에 테마를 정해 어두운 화면에서 흰색이 번쩍이지 않게 한다 (이후 관리는 src/ui/theme.ts)
+      try {
+        var t = localStorage.getItem('transitlog.theme')
+        if (t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.dataset.theme = 'dark'
+      } catch (e) {}
+    </script>
+    <title>TransitLog</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>이 앱은 JavaScript가 필요합니다.</noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

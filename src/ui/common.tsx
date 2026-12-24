@@ -1,0 +1,183 @@
+import { type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
+import { formatTrainRoute } from '../domain/stations'
+import { clearToast, type ToastState } from './hooks'
+import { diffMinutes } from '../domain/time'
+import { summarizeSeat } from '../domain/seat'
+import { seatChangePath } from '../domain/seatCard'
+import { SeatStatus } from './SeatStatus'
+import { RideTimes } from './RideTimes'
+import { LineBadge, lineVar } from './LineBadge'
+import {
+  BUS_DOOR_LABEL,
+  CROWDING_LABEL,
+  KIND_LABEL,
+  MODE_LABEL,
+  PURPOSE_LABEL,
+  SERVICE_LABEL,
+  SIDE_LABEL,
+  type SeatEvent,
+  type Trip,
+} from '../domain/types'
+
+export { destLabel } from '../domain/stations'
+
+export function Chip<T extends string | number>(props: {
+  value: T
+  selected: boolean
+  onSelect: (v: T) => void
+  children?: ReactNode
+  tone?: 'default' | 'suggest'
+  small?: boolean
+}) {
+  const { value, selected, onSelect, children, tone = 'default', small } = props
+  return (
+    <button
+      type="button"
+      className={`chip ${selected ? 'is-on' : ''} ${tone === 'suggest' ? 'is-suggest' : ''} ${small ? 'is-small' : ''}`}
+      aria-pressed={selected}
+      onClick={() => onSelect(value)}
+    >
+      {children ?? String(value)}
+    </button>
+  )
+}
+
+/** 단일 선택 칩 그룹. 같은 칩을 다시 누르면 선택이 해제되어 '미기록'으로 돌아간다 */
+export function ChipGroup<T extends string | number>(props: {
+  label: string
+  options: Array<{ value: T; label: ReactNode }>
+  value: T | null
+  onChange: (v: T | null) => void
+  hint?: string
+}) {
+  const { label, options, value, onChange, hint } = props
+  return (
+    <div className="field" role="group" aria-label={label}>
+      <div className="field-label">
+        {label}
+        {value === null && <span className="unrecorded">미기록</span>}
+      </div>
+      <div className="chips">
+        {options.map((o) => (
+          <Chip key={String(o.value)} value={o.value} selected={value === o.value} onSelect={(v) => onChange(value === v ? null : v)}>
+            {o.label}
+          </Chip>
+        ))}
+      </div>
+      {hint && <div className="hint">{hint}</div>}
+    </div>
+  )
+}
+
+export function Section(props: { title?: string; action?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <section className={`section ${props.className ?? ''}`}>
+      {(props.title || props.action) && (
+        <div className="section-head">
+          {props.title && <h2>{props.title}</h2>}
+          {props.action}
+        </div>
+      )}
+      {props.children}
+    </section>
+  )
+}
+
+export function Empty(props: { children: ReactNode }) {
+  return <div className="empty">{props.children}</div>
+}
+
+export function Ratio(props: { num: number; den: number; label?: string }) {
+  if (props.den === 0) return <span className="muted">표본 없음</span>
+  const pct = Math.round((props.num / props.den) * 100)
+  return (
+    <span>
+      <strong>{pct}%</strong>{' '}
+      <span className="muted">
+        ({props.num}/{props.den})
+      </span>
+    </span>
+  )
+}
+
+export function seatText(trip: Trip, events: SeatEvent[]): string[] {
+  const out: string[] = []
+  const s = summarizeSeat(trip, events)
+  if (trip.initialSeat) out.push(trip.initialSeat === 'seated' ? '앉아서 탑승' : '서서 탑승')
+  for (const e of [...events].sort((a, b) => a.createdAt - b.createdAt)) {
+    out.push(`${[e.time, e.place].filter(Boolean).join(' ')} ${e.state === 'seated' ? '착석' : '일어섬'}${e.note ? ` (${e.note})` : ''}`.trim())
+  }
+  if (s.minutesToFirstSeat !== null) out.push(`착석까지 ${s.minutesToFirstSeat}분`)
+  return out
+}
+
+export function TripCard(props: { trip: Trip; events: SeatEvent[]; to?: string; linkState?: unknown }) {
+  const { trip: t, events } = props
+  const pos: string[] = []
+  if (t.mode === 'subway') {
+    if (t.car !== null || t.door !== null) pos.push(`${t.car ?? '?'}-${t.door ?? '?'}`)
+    if (t.side) pos.push(SIDE_LABEL[t.side])
+  } else if (t.busDoor) pos.push(BUS_DOOR_LABEL[t.busDoor])
+  if (t.waitOrder !== null) pos.push(`${t.waitOrder}번째`)
+  const route = [t.boardPlace, t.alightPlace].some(Boolean) ? `${t.boardPlace ?? '?'} → ${t.alightPlace ?? '?'}` : null
+  const trainRoute = formatTrainRoute(t.trainOrigin, t.trainDestination)
+  const seatPath = seatChangePath(t, events)
+
+  const meta = [trainRoute, pos.join(' · ') || null, t.service && t.service !== 'normal' ? SERVICE_LABEL[t.service] : null].filter(Boolean)
+
+  const body = (
+    <>
+      <div className="card-summary">
+        <LineBadge line={t.line} mode={t.mode} />
+        {t.kind === 'ride' ? <SeatStatus trip={t} events={events} /> : <span className={`badge kind-${t.kind}`}>{KIND_LABEL[t.kind]}</span>}
+      </div>
+      {route && <div className="card-route"><strong>{route}</strong></div>}
+      <RideTimes trip={t} />
+      {meta.length > 0 && <div className="card-meta">{meta.map((m) => <span key={m}>{m}</span>)}</div>}
+      <div className="badges">
+        {t.purpose && <span className="badge">{PURPOSE_LABEL[t.purpose]}</span>}
+        <span className="badge mode">{MODE_LABEL[t.mode]}</span>
+        {t.crowding && <span className={`badge crowd-${t.crowding}`}>{CROWDING_LABEL[t.crowding]}</span>}
+      </div>
+      {seatPath && <div className="seat-change-path">{seatPath}</div>}
+      {t.kind === 'ride' && events.length === 1 && <div className="seat-change-path">{seatText(t, events).join(' → ')}</div>}
+      {(t.incident || (t.delayMinutes ?? 0) > 0) && (
+        <div className="card-sub warn">
+          {t.incident}
+          {t.delayMinutes ? ` (${t.delayMinutes}분 지연)` : ''}
+        </div>
+      )}
+      {t.note && <div className="card-note">{t.note}</div>}
+    </>
+  )
+  return props.to ? (
+    <Link className="card trip-card" style={lineVar(t.line, t.mode)} to={props.to} state={props.linkState}>{body}</Link>
+  ) : (
+    <div className="card trip-card" style={lineVar(t.line, t.mode)}>{body}</div>
+  )
+}
+
+export function minutesBetween(a: string | null, b: string | null) {
+  return diffMinutes(a, b)
+}
+
+export function ToastView({ toast: t }: { toast: ToastState | null }) {
+  return (
+    <div className={`toast ${t ? 'show' : ''} ${t?.action ? 'has-action' : ''}`} role="status" aria-live="polite">
+      <span>{t?.msg}</span>
+      {t?.action && (
+        <button
+          type="button"
+          className="toast-action"
+          onClick={async () => {
+            await t.action!.run()
+            clearToast()
+          }}
+        >
+          {t.action.label}
+        </button>
+      )}
+    </div>
+  )
+}
