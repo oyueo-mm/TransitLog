@@ -5,7 +5,7 @@ import { gotoApp, recordRide } from './fixtures'
 test('데스크톱에서도 같은 흐름으로 기록하고 캘린더·통계에서 확인할 수 있다', async ({ page }) => {
   await recordRide(page, { line: '2호선', board: '가역', alight: '나역' })
   await gotoApp(page, 'stats?view=calendar')
-  // 브라우저는 한국 시간으로 돈다. Node 의 날짜를 쓰면 UTC 환경(CI·클라우드)에서 KST 0~9시에 하루 어긋난다
+  // 실행 환경(CI는 UTC)이 아니라 화면의 시간대(Asia/Seoul)로 오늘을 정한다
   const today = await page.evaluate(() => new Date().getDate())
   await page.getByRole('button', { name: new RegExp(`^\\d+월 ${today}일, 탑승 1건`) }).click()
   await expect(page.locator('.card', { hasText: '2호선' })).toBeVisible()
