@@ -9,6 +9,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "typecheck": "tsc -b",
+    "verify": "node scripts/harness/verify.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",

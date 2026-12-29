@@ -12,6 +12,7 @@ npm run preview    # 빌드 결과 확인 (PWA·오프라인은 빌드본에서 
 ## 테스트
 
 ```bash
+npm run -s verify                # 바뀐 파일의 위험도에 맞는 검사만 골라 실행 (기준: docs/HARNESS.md)
 npm test                         # Vitest 단위 테스트 (가상 데이터만 사용)
 npx playwright install chromium  # 최초 1회 (또는 PW_CHANNEL=msedge 로 설치된 Edge 사용)
 npm run check:privacy            # 개인정보 검사(경로·이력·산출물)
