@@ -1,7 +1,8 @@
 import type { Recap } from '../domain/recap'
 import { hoursText } from '../domain/recap'
+import { badges, commuterType, movies } from '../domain/recapStory'
 
-/** 결산 공유 이미지(1080×1350). 역·노선·날짜별 동선은 넣지 않고 합계만 그린다 */
+/** 결산 공유 이미지(1080×1350). 역·노선·날짜별 동선은 넣지 않고 유형과 합계만 그린다 */
 export async function recapImage(r: Recap, title: string): Promise<Blob | null> {
   const W = 1080
   const H = 1350
@@ -18,11 +19,14 @@ export async function recapImage(r: Recap, title: string): Promise<Blob | null> 
   }
   c.fillStyle = '#1f4fd1'
   c.fillRect(0, 0, W, H)
-  text('나의 통학 결산', 80, 150, 44, '#cfdcff')
-  text(title, 80, 215, 52, '#ffffff', 800)
-  text('지하철·버스에서 보낸 시간', 80, 360, 36, '#cfdcff', 500)
-  text(hoursText(r.rideMinutes.sum), 72, 510, 150, '#ffffff', 800)
-  if (r.rideMinutes.sum >= 1440) text(`꼬박 ${(r.rideMinutes.sum / 1440).toFixed(1)}일`, 80, 580, 42, '#cfdcff', 500)
+  const type = commuterType(r)
+  text(`나의 통학 결산 · ${title}`, 80, 130, 36, '#cfdcff')
+  text(type.name, 76, 250, 88, '#ffffff', 800)
+  text(type.line, 80, 315, 38, '#cfdcff', 500)
+  text('지하철·버스에서 보낸 시간', 80, 420, 34, '#cfdcff', 500)
+  text(hoursText(r.rideMinutes.sum), 72, 560, 140, '#ffffff', 800)
+  const movie = movies(r.rideMinutes.sum)
+  if (movie) text(movie, 80, 625, 38, '#cfdcff', 500)
 
   const tiles: Array<[string, string]> = [
     ['탑승', `${r.rides.toLocaleString('ko-KR')}번`],
@@ -30,11 +34,11 @@ export async function recapImage(r: Recap, title: string): Promise<Blob | null> 
     ['서서 간 시간', r.standing.n ? hoursText(r.standing.sum) : '기록 없음'],
     ['앉아서 간 시간', r.seated.n ? hoursText(r.seated.sum) : '기록 없음'],
     ['타자마자 앉은 비율', r.seat.immediate.pct === null ? '기록 없음' : `${Math.round(r.seat.immediate.pct)}%`],
-    ['한 번이라도 앉은 비율', r.seat.everSeated.pct === null ? '기록 없음' : `${Math.round(r.seat.everSeated.pct)}%`],
+    ['모은 배지', `${badges(r).filter((b) => b.earned).length}개`],
   ]
   tiles.forEach(([k, v], i) => {
     const x = 80 + (i % 2) * 470
-    const y = 660 + Math.floor(i / 2) * 200
+    const y = 670 + Math.floor(i / 2) * 200
     c.fillStyle = '#ffffff'
     c.beginPath()
     c.roundRect(x, y, 450, 180, 28)

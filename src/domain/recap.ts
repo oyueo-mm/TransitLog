@@ -1,7 +1,7 @@
 import { tripDuration } from './seat'
-import { seatRatios, type RideRow, type SeatRatios } from './stats'
+import { ratio, seatRatios, type Ratio, type RideRow, type SeatRatios } from './stats'
 import { stationKey } from './stations'
-import { addDays, diffMinutes, monthKey, parseHm, weekStart } from './time'
+import { addDays, parseHm, weekStart } from './time'
 import type { DayLog } from './types'
 
 /** 통학 결산: 기간 안의 기록을 한 장으로 요약한다. 모르는 값은 더하지 않고 표본 수를 함께 돌려준다 */
@@ -28,9 +28,6 @@ export interface Recap {
   /** 서 있던 시간·앉아 있던 시간 (좌석 변화 시각이 모두 확인된 같은 탑승 기준) */
   standing: Sum
   seated: Sum
-  /** 집↔학교 문 앞 기준 (환승·대기·도보 포함) */
-  toSchool: Sum
-  fromSchool: Sum
   earliestDepart: DayTime | null
   latestHome: DayTime | null
   longestDay: { date: string; minutes: number; rides: number } | null
@@ -40,7 +37,12 @@ export interface Recap {
   topRoute: Ranked | null
   delay: Sum
   seat: SeatRatios
-  months: Array<{ month: string; rides: number; seat: SeatRatios }>
+  /** 서서 탄 탑승 중 도중에 앉은 비율 */
+  stoodThenSat: Ratio
+  /** 타고 내린 서로 다른 곳의 수 */
+  stationCount: number
+  /** 한 주도 거르지 않고 탄 가장 긴 주 수 */
+  weekStreak: number
   /** 날짜별 탑승 횟수 */
   perDay: Map<string, number>
 }
@@ -73,7 +75,6 @@ export function buildRecap(allRows: RideRow[], allDays: DayLog[], from = '', to 
   const routes = new Map<string, Ranked>()
   const perDay = new Map<string, number>()
   const minutesByDay = new Map<string, number>()
-  const byMonth = new Map<string, RideRow[]>()
   let longestStand: Recap['longestStand'] = null
 
   for (const r of rows) {
@@ -91,20 +92,12 @@ export function buildRecap(allRows: RideRow[], allDays: DayLog[], from = '', to 
     for (const p of [t.boardPlace, t.alightPlace]) if (p) bump(stations, stationKey(p), p)
     if (t.boardPlace && t.alightPlace) bump(routes, [t.line, stationKey(t.boardPlace), stationKey(t.alightPlace)].join('|'), `${t.boardPlace} → ${t.alightPlace}`)
     perDay.set(t.date, (perDay.get(t.date) ?? 0) + 1)
-    const m = monthKey(t.date)
-    const g = byMonth.get(m)
-    if (g) g.push(r)
-    else byMonth.set(m, [r])
   }
 
-  const toSchool = zero()
-  const fromSchool = zero()
   let earliestDepart: DayTime | null = null
   let latestHome: DayTime | null = null
   let latestRank = -1
   for (const d of days) {
-    add(toSchool, diffMinutes(d.homeDepart, d.schoolArrive))
-    add(fromSchool, diffMinutes(d.schoolDepart, d.homeArrive))
     if (d.homeDepart && (!earliestDepart || d.homeDepart < earliestDepart.time)) earliestDepart = { date: d.date, time: d.homeDepart }
     const home = parseHm(d.homeArrive)
     if (home !== null) {
@@ -121,6 +114,14 @@ export function buildRecap(allRows: RideRow[], allDays: DayLog[], from = '', to 
   for (const [date, minutes] of minutesByDay) if (minutes > (longestDay?.minutes ?? 0)) longestDay = { date, minutes, rides: perDay.get(date) ?? 0 }
 
   const dates = [...perDay.keys()].sort()
+  const weeks = [...new Set(dates.map(weekStart))]
+  let weekStreak = 0
+  let run = 0
+  weeks.forEach((w, i) => {
+    run = i > 0 && addDays(weeks[i - 1], 7) === w ? run + 1 : 1
+    weekStreak = Math.max(weekStreak, run)
+  })
+  const stood = rows.filter((r) => r.seat.immediate === false && r.seat.everSeated !== null)
   return {
     rides: rows.length,
     days: perDay.size,
@@ -129,8 +130,6 @@ export function buildRecap(allRows: RideRow[], allDays: DayLog[], from = '', to 
     rideMinutes,
     standing,
     seated,
-    toSchool,
-    fromSchool,
     earliestDepart,
     latestHome,
     longestDay,
@@ -140,7 +139,9 @@ export function buildRecap(allRows: RideRow[], allDays: DayLog[], from = '', to 
     topRoute: top(routes),
     delay,
     seat: seatRatios(rows),
-    months: [...byMonth.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([month, g]) => ({ month, rides: g.length, seat: seatRatios(g) })),
+    stoodThenSat: ratio(stood.filter((r) => r.seat.everSeated).length, stood.length),
+    stationCount: stations.size,
+    weekStreak,
     perDay,
   }
 }

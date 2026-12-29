@@ -121,16 +121,21 @@ test('하루 기록은 한 번에 지금 시각을 남기고 되돌릴 수 있�
   expect((await readDb<SeatEvent>(page, 'seatEvents')).map((x) => x.id)).toEqual([e.id])
 })
 
-test('통학 결산: 합계·학기 전환·이미지 저장', async ({ page }) => {
+test('통학 결산: 유형·배지·학기 전환·이미지 저장', async ({ page }) => {
   await at(page)
   await restoreBackup(page, history())
   await gotoApp(page, 'stats')
+  // 통계는 앉아서 갔는지부터: 12번 중 처음부터 6번, 도중에 5번, 끝까지 서서 1번
+  await expect(page.locator('.outcome-key')).toContainText(/처음부터 앉음50%6번.*도중에 앉음42%5번.*끝까지 서서8%1번/)
   await page.getByRole('link', { name: /통학 결산 보기/ }).click()
   await expect(page.getByRole('heading', { name: '통학 결산' })).toBeVisible()
   // 6일 × (30분 + 14분) = 264분
   await expect(page.locator('.recap-hero')).toContainText('4시간')
   await expect(page.locator('.recap-hero')).toContainText('6일 동안 12번 탑승')
+  await expect(page.locator('.recap-type')).toContainText('반반 승부사')
+  await expect(page.locator('.recap-badges .is-earned')).toHaveText([/10번 클럽/])
   await page.getByRole('button', { name: '2026년 1학기' }).click()
+  await expect(page.locator('.recap-type')).toContainText('떠오르는 통학러')
   await expect(page.locator('.recap-hero')).toContainText('2일 동안 4번 탑승')
   await expectLayoutOk(page, '결산')
   await expectNoSeriousA11y(page, '결산')
