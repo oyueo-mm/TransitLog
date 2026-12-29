@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { rankedValues, suggestBoardFromPrevAlight, suggestPositions, suggestRoutes, suggestTransfer } from '../src/domain/recommend'
+import { lastAlight, rankedValues, suggestBoardFromPrevAlight, suggestPositions, suggestRoutes, suggestTransfer } from '../src/domain/recommend'
+import type { RouteTemplate } from '../src/domain/types'
 import { mkTrip } from './helpers'
 
 // 2026-03-02 는 월요일
@@ -82,5 +83,51 @@ describe('갈아탈 경로 추천', () => {
     const first = (hm: string, trips = legs) => suggestRoutes(trips, [], { ...ctx, nowHm: hm })[0].fields.line
     expect([first('08:02'), first('08:02', [...legs].reverse())]).toEqual(['1호선', '1호선'])
     expect([first('08:35'), first('08:35', [...legs].reverse())]).toEqual(['2호선', '2호선'])
+  })
+})
+
+describe('마지막 하차 위치를 반영한 추천', () => {
+  const TODAY = '2026-03-09'
+  const ride = (date: string, boardPlace: string, alightPlace: string | null, boardTime: string, alightTime: string | null) =>
+    mkTrip({ date, line: '1호선', boardPlace, alightPlace, boardTime, alightTime })
+  const many = (n: number, from: string, to: string, at: string, end: string) => Array.from({ length: n }, () => ride('2026-03-02', from, to, at, end))
+  const first = (trips: ReturnType<typeof mkTrip>[], nowHm: string) => suggestRoutes(trips, [], { ...ctx, nowHm })[0]
+  const commute = many(20, '가역', '나역', '14:00', '14:30')
+
+  it('방금 내린 역에서 출발하는 경로가, 훨씬 자주 탄 다른 경로보다 먼저다 (역 표기가 달라도)', () => {
+    const trips = [...commute, ...many(2, '고래언덕역', '다역', '19:00', '19:20')]
+    expect(first(trips, '14:00').fields.boardPlace).toBe('가역')
+    const s = first([...trips, ride(TODAY, '라역', '고래언덕', '13:00', '13:40')], '14:00')
+    expect(s.fields.boardPlace).toBe('고래언덕역')
+    expect(s.reasons[0]).toBe('마지막 하차역에서 출발')
+  })
+
+  it('내린 지 오래되면 가산점만 준다: 비슷하게 탄 경로는 앞서고, 드물게 탄 경로는 시간대가 맞는 경로를 넘지 못한다', () => {
+    const alighted = ride(TODAY, '라역', '마역', '08:00', '08:40')
+    expect(first([...commute, ...many(20, '마역', '가역', '19:00', '19:20'), alighted], '14:00').fields.boardPlace).toBe('마역')
+    expect(first([...commute, ...many(2, '마역', '가역', '19:00', '19:20'), alighted], '14:00').fields.boardPlace).toBe('가역')
+  })
+
+  it('저장한 경로에도 적용한다', () => {
+    const tpl = { id: 'x', name: '집으로', mode: 'subway', line: '3호선', boardPlace: '마역', alightPlace: '가역', useCount: 0 } as RouteTemplate
+    const trips = [...commute, ride(TODAY, '라역', '마역', '13:00', '13:40')]
+    expect(suggestRoutes(trips, [tpl], { ...ctx, nowHm: '14:00' })[0]).toMatchObject({ templateId: 'x', reasons: ['마지막 하차역에서 출발', '저장한 경로'] })
+  })
+
+  it('가장 최근 탑승만 근거로 삼고, 하차역을 모르거나 타는 중이면 쓰지 않는다', () => {
+    const a = ride(TODAY, '가역', '나역', '08:00', '08:30')
+    expect(lastAlight([a], TODAY, '09:00')).toEqual({ place: '나역', minutesAgo: 30 })
+    expect(lastAlight([ride(TODAY, '나역', '다역', '08:35', '08:50'), a], TODAY, '09:00')?.place).toBe('다역')
+    expect(lastAlight([a, ride(TODAY, '나역', null, '08:35', '08:50')], TODAY, '09:00')).toBeNull()
+    expect(lastAlight([a, { ...ride(TODAY, '나역', '다역', '08:35', null), ongoing: true }], TODAY, '09:00')).toBeNull()
+    expect(lastAlight([a, { ...ride(TODAY, '나역', '다역', '08:35', '08:50'), kind: 'observed' }], TODAY, '09:00')?.place).toBe('나역')
+  })
+
+  it('어제 내린 곳은 쓰지 않되, 자정을 넘겨 방금 내렸으면 쓴다', () => {
+    const night = ride('2026-03-08', '가역', '나역', '23:30', '23:50')
+    expect(lastAlight([night], TODAY, '00:10')).toEqual({ place: '나역', minutesAgo: 20 })
+    expect(lastAlight([night], TODAY, '08:00')).toBeNull()
+    expect(lastAlight([ride('2026-03-08', '가역', '나역', '23:50', '00:15')], TODAY, '00:20')).toEqual({ place: '나역', minutesAgo: 5 })
+    expect(lastAlight([ride(TODAY, '가역', '나역', '18:00', '18:30')], TODAY, '08:00')).toBeNull()
   })
 })

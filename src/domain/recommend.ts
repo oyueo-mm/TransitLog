@@ -1,4 +1,4 @@
-import { clockGap, parseHm, weekdayIndex, diffMinutes } from './time'
+import { clockGap, dateStr, parseDate, parseHm, weekdayIndex, diffMinutes } from './time'
 import { sameStation, stationKey } from './stations'
 import type { Mode, RouteTemplate, Trip, TripDraft } from './types'
 
@@ -84,10 +84,38 @@ function routeFields(g: Trip[]): SuggestedFields {
   }
 }
 
+/** 내린 지 이 시간(분) 안이면 아직 그 역 근처에 있다고 본다 */
+const JUST_ALIGHTED_MINUTES = 180
+
+/**
+ * 오늘 마지막으로 내린 곳과 그 뒤로 지난 시간(분).
+ * 가장 최근 탑승의 하차역을 모르거나 아직 타고 있으면, 더 이전 하차역으로 대신하지 않고 null 을 돌려준다.
+ * 어제 내린 곳은 쓰지 않는다(밤사이 기록 없이 이동했을 수 있고, 하루의 첫 탑승은 시간대가 더 잘 맞힌다).
+ * 단 자정을 넘겨도 방금 내렸다면 쓴다.
+ */
+export function lastAlight(trips: Trip[], today: string, nowHm: string): { place: string; minutesAgo: number } | null {
+  const now = parseHm(nowHm)
+  if (now === null) return null
+  const day0 = parseDate(today).getTime()
+  let last: { trip: Trip; ago: number } | null = null
+  for (const t of rides(trips)) {
+    const start = parseHm(t.boardTime) ?? parseHm(t.alightTime)
+    if (start === null) continue
+    const day = Math.round((parseDate(t.date).getTime() - day0) / 86_400_000)
+    const ago = now - (day * 1440 + start + (diffMinutes(t.boardTime, t.alightTime) ?? 0))
+    if (ago < 0 || (ago > now && ago > JUST_ALIGHTED_MINUTES)) continue
+    if (!last || ago < last.ago || (ago === last.ago && t.createdAt > last.trip.createdAt)) last = { trip: t, ago }
+  }
+  if (!last || last.trip.ongoing || !last.trip.alightPlace) return null
+  return { place: last.trip.alightPlace, minutesAgo: last.ago }
+}
+
 /**
  * 같은 요일·비슷한 시간대에 자주 탄 경로를 우선하는 경로 추천.
  * 점수 = 이용 횟수 + 같은 요일 가산 + 현재 시각과 ±60분 이내 가산 + 최근성 + 평소 타는 시각에 가까운 정도
  * (한 시간 안에 이어 타는 구간끼리는 횟수가 같아서, 지금 시각에 가까운 쪽을 먼저 보여 준다)
+ * 오늘 마지막으로 내린 역에서 출발하는 경로는 최고 점수에 비례해 더한다. 방금 내렸으면 항상 맨 앞이고,
+ * 시간이 지나면 기록 없이 다른 곳으로 갔을 수 있으므로 절반만 더한다.
  */
 export function suggestRoutes(trips: Trip[], templates: RouteTemplate[], ctx: RecommendContext, limit = 6): RouteSuggestion[] {
   const nowMin = parseHm(ctx.nowHm)
@@ -158,6 +186,15 @@ export function suggestRoutes(trips: Trip[], templates: RouteTemplate[], ctx: Re
         reasons: ['저장한 경로'],
         templateId: tpl.id,
       })
+    }
+  }
+  const from = lastAlight(trips, dateStr(ctx.now), ctx.nowHm)
+  if (from) {
+    const bonus = Math.max(0, ...out.map((o) => o.score)) * (from.minutesAgo <= JUST_ALIGHTED_MINUTES ? 1 : 0.5)
+    for (const o of out) {
+      if (!sameStation(o.fields.boardPlace, from.place)) continue
+      o.score += bonus
+      o.reasons.unshift('마지막 하차역에서 출발')
     }
   }
   return out.sort((a, b) => b.score - a.score).slice(0, limit)
