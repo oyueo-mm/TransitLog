@@ -66,7 +66,7 @@ function RideLead() {
           nav('/quick')
         }}
       />
-      <Link className="btn-text lead-other" to="/quick">
+      <Link className="btn-text lead-other" to="/quick?other">
         다른 경로로 타기 ›
       </Link>
     </div>

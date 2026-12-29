@@ -13,13 +13,19 @@ function seed() {
   return { trips: [a, b, c, d], seatEvents, a, b, c, d }
 }
 
+async function openFilters(page: Page) {
+  const toggle = page.getByRole('button', { name: /^필터/ })
+  if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click()
+}
 async function openSearch(page: Page) {
   await gotoApp(page, 'search')
   await expect(page.getByTestId('search-panel')).toBeVisible()
+  await openFilters(page)
 }
 const count = (page: Page) => page.getByTestId('result-count')
 const cards = (page: Page) => page.locator('[data-testid="search-panel"] .result-item')
 const advanced = async (page: Page) => {
+  await openFilters(page)
   if (!(await page.getByTestId('adv-filters').isVisible().catch(() => false))) await page.getByRole('button', { name: /상세 조건/ }).click()
 }
 const single = async (page: Page, group: string, label: string | RegExp) => {
