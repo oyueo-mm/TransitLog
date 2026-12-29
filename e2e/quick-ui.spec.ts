@@ -398,7 +398,7 @@ test.describe('중간 착석 기록', () => {
     expect(ev[0].place).toBe('별사탕역')
 
     // 수정 화면: 중간 착석(첫 착석)과 그 밖의 변화가 따로 보이고 총 3개가 유지된다
-    const [trip] = await readDb<TripRow>(page, 'trips')
+    const [trip] = await mine(page) // 심어 둔 기록과 섞이면 id 순서에 따라 다른 기록이 잡힌다
     await gotoApp(page, `trip/${trip.id}`)
     await expect(page.getByRole('group', { name: '중간 착석 기록' })).toBeVisible()
     await expect(page.locator('.event-card')).toHaveCount(2) // 일어섬, 두 번째 착석
