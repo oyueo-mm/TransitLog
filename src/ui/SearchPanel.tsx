@@ -22,6 +22,7 @@ import {
   type SortKey,
   type TimeStep,
 } from '../domain/search'
+import { QUICK_LABEL, activeConditions, highlightParts, relaxations, suggestFilters } from '../domain/searchAssist'
 import { formatHm, parseDate, parseHm, todayStr, WEEKDAY_NAMES } from '../domain/time'
 import { CROWDING_LABEL, KIND_LABEL, MODE_LABEL, PURPOSE_LABEL, SIDE_LABEL, type Crowding, type Mode, type Purpose, type RecordKind, type SeatEvent, type Side, type Trip } from '../domain/types'
 import { Empty } from './common'
@@ -34,6 +35,7 @@ import { SearchMultiSelect } from './SearchMultiSelect'
 import { CollapsedTimeInput } from './CollapsedTimeInput'
 
 const PAGE = 30
+const QUICK_ORDER: QuickRange[] = ['all', 'today', 'week', 'month', '30', '90', 'custom']
 const STORE_KEY = 'transitlog.search.v1'
 
 interface Saved {
@@ -132,8 +134,11 @@ const num = (s: string): number | null => {
 /** 기록에서 나온 값(숫자)만 선택지로 */
 const distinct = (vals: Array<number | null>): number[] => [...new Set(vals.filter((v): v is number => v !== null))].sort((a, b) => a - b)
 
+/** 카드에 이미 보이는 항목은 그 자리에서 강조하므로 따로 적지 않는다 */
+const SHOWN_IN_CARD = /^(승차역|하차역|열차 출발지|행선지|사건|메모): /
+
 function Highlight({ m }: { m: SearchMatch }) {
-  const where = [...new Set(m.hits.flatMap((h) => h.where))]
+  const where = [...new Set(m.hits.flatMap((h) => h.where))].filter((w) => !SHOWN_IN_CARD.test(w))
   if (where.length === 0) return null
   return (
     <div className="match-tags" aria-label="일치한 항목">
@@ -145,8 +150,16 @@ function Highlight({ m }: { m: SearchMatch }) {
   )
 }
 
+function Marked({ text, q }: { text: string; q: string }) {
+  if (!q.trim()) return text
+  return highlightParts(text, q).map((p, i) => (p.hit ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>))
+}
+
 function SearchResultCard({ m, showDate }: { m: SearchMatch; showDate: boolean }) {
   const t = m.rec.trip
+  const q = m.hits.map((h) => h.token).join(' ')
+  const train = formatTrainRoute(t.trainOrigin, t.trainDestination)
+  const noteHit = m.hits.some((h) => h.where.some((w) => w.startsWith('메모: ')))
   const position = [t.car !== null ? `${t.car}칸` : null, t.door !== null ? `${t.door}문` : null].filter(Boolean).join(' · ')
   const seatPath = seatChangePath(t, m.rec.events)
   return (
@@ -156,14 +169,14 @@ function SearchResultCard({ m, showDate }: { m: SearchMatch; showDate: boolean }
         {t.kind === 'ride' ? <SeatStatus trip={t} events={m.rec.events} summary={m.rec.facts.summary} /> : <span className={`badge kind-${t.kind}`}>{KIND_LABEL[t.kind]}</span>}
       </div>
       <div className="search-card-route">
-        <strong>{t.boardPlace ?? '승차역 미기록'} → {t.alightPlace ?? '하차역 미기록'}</strong>
+        <strong>{t.boardPlace ? <Marked text={t.boardPlace} q={q} /> : '승차역 미기록'} → {t.alightPlace ? <Marked text={t.alightPlace} q={q} /> : '하차역 미기록'}</strong>
       </div>
       <RideTimes trip={t} showDate={showDate} />
-      {formatTrainRoute(t.trainOrigin, t.trainDestination) && <div className="muted small">{formatTrainRoute(t.trainOrigin, t.trainDestination)}</div>}
+      {train && <div className="muted small"><Marked text={train} q={q} /></div>}
       {seatPath && <div className="seat-change-path">{seatPath}</div>}
       {(position || t.purpose || t.crowding) && <div className="muted small">{[position, t.purpose ? PURPOSE_LABEL[t.purpose] : null, t.crowding ? CROWDING_LABEL[t.crowding] : null].filter(Boolean).join(' · ')}</div>}
-      {(t.incident || (t.delayMinutes ?? 0) > 0) && <div className="card-sub warn">{[t.incident, t.delayMinutes ? `${t.delayMinutes}분 지연` : ''].filter(Boolean).join(' · ')}</div>}
-      {t.note && <div className="card-note search-card-note">{t.note}</div>}
+      {(t.incident || (t.delayMinutes ?? 0) > 0) && <div className="card-sub warn"><Marked text={[t.incident, t.delayMinutes ? `${t.delayMinutes}분 지연` : ''].filter(Boolean).join(' · ')} q={q} /></div>}
+      {t.note && <div className={`card-note ${noteHit ? '' : 'search-card-note'}`}><Marked text={t.note} q={q} /></div>}
       <Highlight m={m} />
     </Link>
   )
@@ -215,6 +228,11 @@ export function SearchPanel({ trips, events }: { trips: Trip[]; events: SeatEven
     setFilters((f) => ({ ...f, ...p }))
     setShown(PAGE)
   }, [])
+  /** 조건 하나를 푼다. 승차 시각을 풀면 기준 시각 범위 선택도 함께 비운다 */
+  const clear = (p: Partial<SearchFilters>) => {
+    if ('boardFrom' in p) setWindowSize(null)
+    set(p)
+  }
 
   // 상태와 스크롤 위치를 보관해 상세 화면에서 돌아와도 그대로 보이게 한다
   useEffect(() => {
@@ -252,10 +270,10 @@ export function SearchPanel({ trips, events }: { trips: Trip[]; events: SeatEven
   // 자동 완성 후보: 저장된 기록에서만
   const sug = useMemo(
     () => ({
-      lines: suggestionsFrom(trips.map((t) => t.line)),
-      board: suggestionsFrom(trips.map((t) => t.boardPlace)),
-      alight: suggestionsFrom(trips.map((t) => t.alightPlace)),
-      origin: suggestionsFrom(trips.map((t) => t.trainOrigin)),
+      lines: suggestionsFrom(trips.map((t) => t.line), Infinity),
+      board: suggestionsFrom(trips.map((t) => t.boardPlace), Infinity),
+      alight: suggestionsFrom(trips.map((t) => t.alightPlace), Infinity),
+      origin: suggestionsFrom(trips.map((t) => t.trainOrigin), Infinity),
       cars: distinct(trips.map((t) => t.car)),
       doors: distinct(trips.map((t) => t.door)),
       waits: distinct(trips.map((t) => t.waitOrder)),
@@ -272,15 +290,6 @@ export function SearchPanel({ trips, events }: { trips: Trip[]; events: SeatEven
     setSort('newest')
     setWindowSize(null)
   }
-  const quick: Array<[QuickRange, string]> = [
-    ['all', '전체'],
-    ['today', '오늘'],
-    ['week', '이번 주'],
-    ['month', '이번 달'],
-    ['30', '최근 30일'],
-    ['90', '최근 90일'],
-    ['custom', '직접 지정'],
-  ]
   const noDur = matches.filter((m) => m.rec.duration === null).length
   const applyTimeWindow = (value: string) => {
     const minutes = Number(value)
@@ -298,39 +307,39 @@ export function SearchPanel({ trips, events }: { trips: Trip[]; events: SeatEven
   }
   const timeActive = filters.boardFrom !== null || filters.boardTo !== null
   const [timeOpen, setTimeOpen] = useState(timeActive)
-  const activeLabels = [
-    ...filters.lines.map((v) => ({ label: v, clear: () => set({ lines: filters.lines.filter((x) => x !== v) }) })),
-    ...filters.boardStations.map((v) => ({ label: `승차 ${v}`, clear: () => set({ boardStations: filters.boardStations.filter((x) => x !== v) }) })),
-    ...filters.alightStations.map((v) => ({ label: `하차 ${v}`, clear: () => set({ alightStations: filters.alightStations.filter((x) => x !== v) }) })),
-    ...filters.seatOutcome.map((v) => ({ label: ({ initial: '처음부터 착석', mid: '중간 착석', ever: '한 번이라도 착석', stoodAll: '끝까지 서 있었음', unknown: '착석 여부 미확인' })[v], clear: () => set({ seatOutcome: filters.seatOutcome.filter((x) => x !== v) }) })),
-    ...filters.weekdays.map((v) => ({ label: `${WEEKDAY_NAMES[v]}요일`, clear: () => set({ weekdays: filters.weekdays.filter((x) => x !== v) }) })),
-    ...filters.seatInitial.map((v) => ({ label: v === 'standing' ? '서서 탑승' : v === 'seated' ? '처음부터 착석' : '좌석 미기록', clear: () => set({ seatInitial: filters.seatInitial.filter((x) => x !== v) }) })),
-    ...(timeActive ? [{ label: `승차 ${filters.boardFrom ?? '00:00'}~${filters.boardTo ?? '23:59'}`, clear: () => set({ boardFrom: null, boardTo: null }) }] : []),
-    // 필터를 접어 두어도 무엇이 걸려 있는지 빠짐없이 보여 준다
-    ...(filters.quick !== 'all' ? [{ label: filters.quick === 'custom' ? `${filters.dateFrom ?? '처음'}~${filters.dateTo ?? '지금'}` : quick.find(([v]) => v === filters.quick)![1], clear: () => set({ quick: 'all', dateFrom: null, dateTo: null }) }] : []),
-    ...filters.modes.map((v) => ({ label: MODE_LABEL[v], clear: () => set({ modes: [] }) })),
-    ...filters.kinds.map((v) => ({ label: KIND_LABEL[v], clear: () => set({ kinds: [] }) })),
-    ...filters.purposes.map((v) => ({ label: `목적 ${PURPOSE_LABEL[v]}`, clear: () => set({ purposes: [] }) })),
-    ...filters.origins.map((v) => ({ label: `${v} 출발 열차`, clear: () => set({ origins: [] }) })),
-    ...filters.destinations.map((v) => ({ label: `${v}행`, clear: () => set({ destinations: [] }) })),
-    ...(filters.alightFrom || filters.alightTo ? [{ label: `하차 ${filters.alightFrom ?? '00:00'}~${filters.alightTo ?? '23:59'}`, clear: () => set({ alightFrom: null, alightTo: null }) }] : []),
-    ...(filters.durMin !== null || filters.durMax !== null ? [{ label: `소요 ${filters.durMin ?? 0}~${filters.durMax ?? ''}분`, clear: () => set({ durMin: null, durMax: null }) }] : []),
-    ...filters.seatChange.map((v) => ({ label: ({ midSeat: '중간 착석함', stoodAll: '끝까지 서서 이동', seatedAll: '끝까지 앉아서 이동', unconfirmed: '좌석 변화 미확인' })[v], clear: () => set({ seatChange: [] }) })),
-    ...filters.seatFinal.map((v) => ({ label: `최종 ${({ seated: '앉음', standing: '서 있음', unknown: '미확인' })[v]}`, clear: () => set({ seatFinal: [] }) })),
-    ...filters.cars.map((v) => ({ label: `${v}칸`, clear: () => set({ cars: [] }) })),
-    ...filters.doors.map((v) => ({ label: `${v}문`, clear: () => set({ doors: [] }) })),
-    ...filters.sides.map((v) => ({ label: SIDE_LABEL[v], clear: () => set({ sides: [] }) })),
-    ...filters.waitOrders.map((v) => ({ label: `대기 ${v}번째`, clear: () => set({ waitOrders: [] }) })),
-    ...filters.crowding.map((v) => ({ label: `혼잡도 ${CROWDING_LABEL[v]}`, clear: () => set({ crowding: [] }) })),
-    ...filters.delay.map((v) => ({ label: ({ yes: '지연 있음', no: '지연 없음', unrecorded: '지연 미기록' })[v], clear: () => set({ delay: [] }) })),
+  const conditions = activeConditions(filters)
+  const suggestions = useMemo(() => suggestFilters(records, filters, today), [records, filters, today])
+  const relax = useMemo(() => (matches.length === 0 ? relaxations(records, filters, today) : []), [matches.length, records, filters, today])
+  // 자주 찾는 조건은 필터를 열지 않고 한 번에 켜고 끈다. 해당하는 기록이 하나도 없으면 보이지 않는다
+  const shortcuts: Array<{ label: string; on: boolean; useful: boolean; apply: Partial<SearchFilters>; off: Partial<SearchFilters> }> = [
+    ...(['week', 'month'] as const).map((v) => ({ label: QUICK_LABEL[v], on: filters.quick === v, useful: true, apply: { quick: v, dateFrom: null, dateTo: null }, off: { quick: 'all' as const } })),
+    ...(['to_school', 'from_school'] as const).map((v) => ({ label: PURPOSE_LABEL[v], on: filters.purposes[0] === v, useful: trips.some((t) => t.purpose === v), apply: { purposes: [v] }, off: { purposes: [] } })),
+    { label: '착석', on: filters.seatOutcome.length === 1 && filters.seatOutcome[0] === 'ever', useful: records.some((r) => r.facts.summary.everSeated === true), apply: { seatOutcome: ['ever'] }, off: { seatOutcome: [] } },
+    { label: '지연', on: filters.delay[0] === 'yes', useful: trips.some((t) => (t.delayMinutes ?? 0) > 0), apply: { delay: ['yes'] }, off: { delay: [] } },
   ]
+  // 입력 중에는 제안이 그 자리를 대신해 결과가 아래로 밀리지 않게 한다
+  const showShortcuts = trips.length > 0 && suggestions.length === 0
+  // 바로 고르기에서 켜진 것은 그 버튼으로 풀 수 있으므로 칩으로 한 번 더 보이지 않는다
+  const onKeys = new Set(shortcuts.filter((s) => showShortcuts && s.on).map((s) => Object.keys(s.off)[0]))
+  const chips = conditions.filter((c) => !onKeys.has(Object.keys(c.clear)[0]))
+  // 상세 조건을 접어 두어도 그 안에 몇 개가 걸려 있는지 알 수 있게 한다
+  const advCount = activeFilterCount({ ...filters, q: '', quick: 'all', dateFrom: null, dateTo: null, boardFrom: null, boardTo: null, seatOutcome: [], lines: [], boardStations: [], alightStations: [], weekdays: [] })
 
   return (
     <div data-testid="search-panel">
       <div className="search-box">
         <Search size={20} aria-hidden="true" />
-        <input id="q" type="search" aria-label="검색" placeholder="노선·역·칸-문(10-3)·착석·메모" value={filters.q} onChange={(e) => set({ q: e.target.value })} />
+        <input id="q" type="search" aria-label="검색" placeholder="노선·역·칸-문(10-3)·착석·메모" value={filters.q} onChange={(e) => set({ q: e.target.value })}
+          enterKeyHint="search" autoComplete="off"
+          // 결과는 입력하는 대로 나오므로 Enter 는 화면을 가린 키보드만 닫는다
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur() }} />
       </div>
+      {suggestions.length > 0 && <div className="chips search-suggest" role="group" aria-label="조건으로 바꾸기">
+        {suggestions.map((s) => <button type="button" className="chip is-small is-suggest" key={`${s.kind} ${s.value}`} onClick={() => set(s.patch)}><span className="muted">{s.kind}</span> {s.value} <span className="muted">{s.count}건</span></button>)}
+      </div>}
+      {showShortcuts && <div className="chips search-shortcuts" role="group" aria-label="바로 고르기">
+        {shortcuts.filter((s) => s.useful || s.on).map((s) => <button type="button" className={`chip is-small ${s.on ? 'is-on' : ''}`} key={s.label} aria-pressed={s.on} onClick={() => set(s.on ? s.off : s.apply)}>{s.label}</button>)}
+      </div>}
       <div className="search-toolbar">
         <button type="button" className="btn-small" aria-expanded={panel} aria-controls="search-filters" onClick={() => setPanel(!panel)}>
           <SlidersHorizontal size={16} aria-hidden="true" /> 필터{filterCount > 0 ? ` ${filterCount}` : ''}
@@ -346,12 +355,19 @@ export function SearchPanel({ trips, events }: { trips: Trip[]; events: SeatEven
             <option value="durationAsc">소요 시간 짧은 순</option>
           </select>
       </div>
-      {(count > 0 || sort !== 'newest') && <div className="chips active-search-filters" role="group" aria-label="적용 중인 조건">
-        {activeLabels.map((item) => <button type="button" className="chip is-on is-small" key={item.label} aria-label={`${item.label} 조건 해제`} onClick={item.clear}>{item.label} <X size={12} className="inline-icon" aria-hidden="true" /></button>)}
+      {(filterCount > 0 || sort !== 'newest') && <div className="chips active-search-filters" role="group" aria-label="적용 중인 조건">
+        {chips.map((item, i) => <button type="button" className="chip is-on is-small" key={`${i} ${item.label}`} aria-label={`${item.label} 조건 해제`} onClick={() => clear(item.clear)}>{item.label} <X size={12} className="inline-icon" aria-hidden="true" /></button>)}
         <button type="button" className="btn-text" onClick={reset}>조건 초기화</button>
       </div>}
 
       {panel && <div id="search-filters" className="search-filters">
+      <div className="field">
+        <label className="field-label" htmlFor="date-quick">날짜·기간</label>
+        <select id="date-quick" aria-label="날짜·기간" value={filters.quick} onChange={(e) => set({ quick: e.target.value as QuickRange })}>
+          {QUICK_ORDER.map((v) => <option key={v} value={v}>{QUICK_LABEL[v]}</option>)}
+        </select>
+        {filters.quick === 'custom' && <Range label="날짜 범위" kind="date" from={filters.dateFrom} to={filters.dateTo} onChange={(a, b) => set({ dateFrom: a, dateTo: b })} />}
+      </div>
       <details className="fold time-search-panel" open={timeOpen} onToggle={(e) => setTimeOpen(e.currentTarget.open)}>
         <summary>
           <span><Clock3 size={16} className="inline-icon" aria-hidden="true" /> 탑승 시간으로 찾기</span>
@@ -385,18 +401,11 @@ export function SearchPanel({ trips, events }: { trips: Trip[]; events: SeatEven
         <SearchMultiSelect<number> label="요일" options={WEEKDAY_NAMES.map((value, i) => ({ value: i, label: `${value}요일` }))} values={filters.weekdays} onChange={(weekdays) => set({ weekdays })} />
       </div>
       <button type="button" className="btn-small" aria-expanded={open} aria-controls="adv-filters" onClick={() => setOpen(!open)}>
-        상세 조건 {open ? '접기' : '펼치기'}
+        상세 조건{advCount > 0 ? ` ${advCount}` : ''} {open ? '접기' : '펼치기'}
         {open ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
       </button>
       {open && (
         <div id="adv-filters" className="adv" data-testid="adv-filters">
-          <div className="field">
-            <label className="field-label" htmlFor="date-quick">날짜·기간</label>
-            <select id="date-quick" aria-label="날짜·기간" value={filters.quick} onChange={(e) => set({ quick: e.target.value as QuickRange })}>
-              {quick.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-            </select>
-            {filters.quick === 'custom' && <Range label="날짜 범위" kind="date" from={filters.dateFrom} to={filters.dateTo} onChange={(a, b) => set({ dateFrom: a, dateTo: b })} />}
-          </div>
           <Single<Mode> label="교통수단" options={(Object.keys(MODE_LABEL) as Mode[]).map((v) => ({ value: v, label: MODE_LABEL[v] }))} values={filters.modes} onChange={(modes) => set({ modes })} />
           <Single<RecordKind> label="기록 종류" options={(Object.keys(KIND_LABEL) as RecordKind[]).map((v) => ({ value: v, label: KIND_LABEL[v] }))} values={filters.kinds} onChange={(kinds) => set({ kinds })} />
           <Single<Purpose> label="목적" options={(Object.keys(PURPOSE_LABEL) as Purpose[]).map((v) => ({ value: v, label: PURPOSE_LABEL[v] }))} values={filters.purposes} onChange={(purposes) => set({ purposes })} />
@@ -455,15 +464,13 @@ export function SearchPanel({ trips, events }: { trips: Trip[]; events: SeatEven
           />
         </div>
       )}
-      <button type="button" className="btn-primary" onClick={() => { setPanel(false); window.scrollTo({ top: 0 }) }}>{matches.length}건 보기</button>
+      <button type="button" className="btn-primary search-apply" onClick={() => { setPanel(false); window.scrollTo({ top: 0 }) }}>{matches.length}건 보기</button>
       </div>}
 
-      <div className="result-head">
-        <p className="muted small" role="status" data-testid="result-count">
-          {matches.length === trips.length ? `전체 ${matches.length}건` : `${matches.length}건 일치 (전체 ${trips.length}건 중)`}
-        </p>
-      </div>
       <div className="search-result-options">
+        <p className="muted small" role="status" data-testid="result-count">
+          {matches.length === trips.length ? `전체 ${matches.length}건` : `${matches.length}건 일치`}
+        </p>
         <div className="seg" role="group" aria-label="결과 묶음">
           <button type="button" className={`seg-btn ${group === 'date' ? 'is-on' : ''}`} aria-pressed={group === 'date'} onClick={() => setGroup('date')}>날짜별</button>
           <button type="button" className={`seg-btn ${group === 'time' ? 'is-on' : ''}`} aria-pressed={group === 'time'} onClick={() => setGroup('time')}>시간대별</button>
@@ -479,7 +486,12 @@ export function SearchPanel({ trips, events }: { trips: Trip[]; events: SeatEven
       {(sort === 'durationDesc' || sort === 'durationAsc') && noDur > 0 && <p className="hint">소요 시간을 알 수 없는 {noDur}건은 순서와 관계없이 맨 뒤에 둡니다.</p>}
 
       {matches.length === 0 ? (
-        <Empty>{trips.length === 0 ? '아직 기록이 없습니다.' : '조건에 맞는 기록이 없습니다. 조건을 줄이거나 초기화해 보세요.'}</Empty>
+        <Empty>{trips.length === 0 ? '아직 기록이 없습니다.' : '조건에 맞는 기록이 없습니다.'}
+          {relax.length > 0 && <div className="search-relax" role="group" aria-label="풀면 결과가 나오는 조건">
+            {relax.map((c, i) => <button type="button" className="btn-small" key={`${i} ${c.label}`} onClick={() => clear(c.clear)}>{c.label} 빼면 {c.count}건</button>)}
+          </div>}
+          {trips.length > 0 && relax.length === 0 && <div className="search-relax"><button type="button" className="btn-small" onClick={reset}>모든 조건 지우기</button></div>}
+        </Empty>
       ) : (
         grouped.map(([key, list]) => (
           <div key={key} className="group" data-testid="result-group">

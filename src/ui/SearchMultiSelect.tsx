@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 
 /** 검색 조건을 접힌 체크 목록으로 표시한다. 같은 목록 안은 OR, 다른 조건과는 AND. */
@@ -11,6 +11,15 @@ export function SearchMultiSelect<T extends string | number>({ label, options, v
 }) {
   const id = useId()
   const [query, setQuery] = useState('')
+  const box = useRef<HTMLDetailsElement>(null)
+  // 펼친 목록이 아래 조건을 가리므로 바깥을 누르거나 Esc 를 누르면 닫는다
+  useEffect(() => {
+    const outside = (event: PointerEvent) => {
+      if (box.current?.open && !box.current.contains(event.target as Node)) box.current.open = false
+    }
+    document.addEventListener('pointerdown', outside)
+    return () => document.removeEventListener('pointerdown', outside)
+  }, [])
   const all = useMemo(() => {
     const known = new Set(options.map((option) => String(option.value)))
     return [...options, ...values.filter((value) => !known.has(String(value))).map((value) => ({ value, label: String(value) }))]
@@ -22,7 +31,11 @@ export function SearchMultiSelect<T extends string | number>({ label, options, v
   return (
     <div className="field search-multi" role="group" aria-label={label}>
       <div className="field-label">{label}</div>
-      <details className="search-multi-details">
+      <details className="search-multi-details" ref={box} onKeyDown={(event) => {
+        if (event.key !== 'Escape' || !box.current?.open) return
+        box.current.open = false
+        box.current.querySelector('summary')?.focus()
+      }}>
         <summary className="search-multi-summary"><span className="sr-only">{label}: </span>
           <span className="search-multi-value">{summary}</span>
           {selected.length > 0 && <span className="search-multi-count">{selected.length}</span>}
