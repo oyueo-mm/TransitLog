@@ -41,7 +41,7 @@ function AlertSettings() {
           </Chip>
         ))}
       </div>
-      <p>같은 구간을 3번 이상 탔으면 보통 걸린 시간으로 내릴 때를 예상해 진동과 알림으로 알립니다.</p>
+      <p>지난 탑승 시간으로 내릴 때를 예상해 진동과 알림으로 알립니다. 지하철은 비슷한 구간을 한 번만 탔어도, 버스는 같은 구간을 3번 이상 탔을 때 예상합니다.</p>
       {permission === 'default' && pref !== 'off' && (
         <button type="button" className="btn-primary" onClick={() => void askAlertPermission()}>
           알림 허용하기

@@ -44,7 +44,7 @@ export function AlightRow({ plan, trip }: { plan: AlightPlan | null; trip: Trip 
     <div className="alight-row">
       {off ? <BellOff size={18} aria-hidden="true" /> : <Bell size={18} aria-hidden="true" />}
       <span>
-        {plan ? <><strong>{plan.time}</strong>쯤 하차 예상</> : trip.alightPlace ? '이 구간을 3번 타면 하차 시각을 예상해요' : '하차역을 정하면 하차 시각을 예상해요'}
+        {plan ? <><strong>{plan.time}</strong>쯤 하차 예상{plan.similar && <span className="muted"> · 비슷한 구간 기준</span>}</> : trip.alightPlace ? `이 구간을 ${trip.mode === 'subway' ? '한 번' : '3번'} 타면 하차 시각을 예상해요` : '하차역을 정하면 하차 시각을 예상해요'}
       </span>
       {off && permission !== 'unsupported' && (
         <button type="button" className="btn-small" onClick={() => void turnOn()}>

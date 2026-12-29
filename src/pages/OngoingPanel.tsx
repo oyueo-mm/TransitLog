@@ -284,7 +284,7 @@ export function OngoingPanel({ trip }: { trip: Trip }) {
       {due && !alighting && (
         <div className="notice due" role="status">
           <span>
-            보통 <strong>{plan.time}</strong>쯤 {trip.alightPlace}에서 내렸어요. 벌써 내리셨나요?
+            {plan.similar ? <>비슷한 구간 기록으로는 <strong>{plan.time}</strong>쯤 {trip.alightPlace}에 도착해요.</> : <>보통 <strong>{plan.time}</strong>쯤 {trip.alightPlace}에서 내렸어요.</>} 벌써 내리셨나요?
           </span>
           <button type="button" className="btn-secondary" disabled={finishing} onClick={() => void finish(trip.alightPlace, plan.time)}>
             {plan.time}에 내렸어요
@@ -346,7 +346,7 @@ export function OngoingPanel({ trip }: { trip: Trip }) {
           <TimeInput label="하차 시각" value={alightTime} onChange={(t) => (t || stale) && setAlightTime(t)} clearable={stale} nowLabel={stale ? undefined : '지금'} />
           {stale && plan && alightTime !== plan.time && (
             <button type="button" className="btn-small" onClick={() => setAlightTime(plan.time)}>
-              평소라면 {plan.time} (지난 {plan.n}번 기준)
+              평소라면 {plan.time} ({plan.similar ? '비슷한 구간' : `지난 ${plan.n}번`} 기준)
             </button>
           )}
           <div className="grid2">
