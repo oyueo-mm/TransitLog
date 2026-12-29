@@ -15,6 +15,7 @@ function Pct({ r }: { r: Ratio }) {
 /** 같은 구간의 지난 기록 요약. 표본이 없는 항목은 아예 표시하지 않는다 */
 export function OutlookFacts({ o, showPositions = true }: { o: SeatOutlook; showPositions?: boolean }) {
   const best = o.positions[0]
+  const bestWait = best?.minutesToSeat.median ?? null
   const places = o.seatPlaces.slice(0, 3)
   const compare = o.positions.length >= 2
   return (
@@ -46,6 +47,7 @@ export function OutlookFacts({ o, showPositions = true }: { o: SeatOutlook; show
           <span>
             <strong>{best.car}-{best.door}</strong>
             {best.side && ` ${SIDE_LABEL[best.side]}`} <Pct r={best.seat} />
+            {bestWait !== null && <span className="muted"> · 앉은 날은 보통 {bestWait < 1 ? '바로' : `${Math.round(bestWait)}분 뒤`}</span>}
           </span>
         </li>
       )}
