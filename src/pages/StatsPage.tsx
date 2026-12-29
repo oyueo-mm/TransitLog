@@ -159,7 +159,7 @@ export function StatsPage() {
                   <OutlookFacts o={outlook} />
                 </details>
               ))}
-              <p className="hint">5번 이상 탄 구간만 보여 줍니다. ‘잘 앉은 위치’는 한 번이라도 앉은 비율을 표본 크기까지 고려해 고른 값이며, 앞으로의 착석을 보장하지 않습니다.</p>
+              <p className="hint">5번 이상 탄 구간만 보여 줍니다. ‘잘 앉은 위치’는 얼마나 자주, 얼마나 일찍 앉았는지를 표본 크기까지 고려해 고른 값이며, 앞으로의 착석을 보장하지 않습니다.</p>
             </Section>
           )}
 

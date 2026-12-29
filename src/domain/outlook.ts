@@ -19,6 +19,8 @@ export interface PositionOutlook {
   door: number
   side: Side | null
   seat: Ratio
+  /** 앉은 탑승에서 앉기까지 걸린 분의 중앙값. 바로 앉은 탑승은 0분, 시각을 모르는 탑승은 뺀다 */
+  minutesToSeat: { median: number | null; n: number }
 }
 
 export interface SeatOutlook {
@@ -31,7 +33,7 @@ export interface SeatOutlook {
   minutesToSeat: { median: number | null; n: number }
   /** 도중에 앉은 역 (많은 순) */
   seatPlaces: Array<{ place: string; count: number }>
-  /** 한 번이라도 앉은 비율이 높은 승차 위치. 표본이 POSITION_MIN 이상인 위치만 */
+  /** 자주, 일찍 앉은 승차 위치 순(seatedShare). 표본이 POSITION_MIN 이상인 위치만 */
   positions: PositionOutlook[]
   duration: { median: number | null; n: number }
 }
@@ -65,6 +67,19 @@ export function rowsOnRoute(rows: RideRow[], q: RouteQuery): RideRow[] {
   )
 }
 
+/**
+ * 위치 순위에 쓰는 한 탑승의 점수: 전체 탑승 시간 중 처음 앉은 뒤에 남은 비율.
+ * 바로 앉으면 1, 끝까지 서면 0, 40분 중 10분 뒤에 앉으면 0.75. 도중에 앉았지만 시각을 모르면 null.
+ */
+export function seatedShare({ trip, seat }: RideRow): number | null {
+  if (seat.immediate) return 1
+  if (seat.everSeated === false) return 0
+  const wait = seat.minutesToFirstSeat
+  const total = tripDuration(trip)
+  if (wait === null || !total || wait > total) return null
+  return 1 - wait / total
+}
+
 export function seatOutlook(rows: RideRow[]): SeatOutlook {
   const known = rows.filter((r) => r.seat.immediate !== null)
   const stood = rows.filter((r) => r.seat.immediate === false && r.seat.everSeated !== null)
@@ -80,14 +95,22 @@ export function seatOutlook(rows: RideRow[]): SeatOutlook {
     else places.set(stationKey(p), { place: p, count: 1 })
   }
 
-  const pos = new Map<string, { car: number; door: number; sides: Set<Side | null>; num: number; den: number }>()
-  for (const { trip: t, seat } of rows) {
+  // 앉은 시각을 모르는 탑승은 이 구간에서 도중에 앉은 탑승의 평균으로 순위만 매긴다. 평균도 없으면 앉은 비율만 비교한다
+  const midShares = rows.filter((r) => r.seat.immediate === false && r.seat.everSeated).map(seatedShare).filter((x): x is number => x !== null)
+  const unknownShare = midShares.length ? midShares.reduce((a, b) => a + b, 0) / midShares.length : 1
+
+  const pos = new Map<string, { car: number; door: number; sides: Set<Side | null>; num: number; den: number; share: number; waits: number[] }>()
+  for (const r of rows) {
+    const { trip: t, seat } = r
     if (t.car === null || t.door === null || seat.everSeated === null) continue
     const k = `${t.car}-${t.door}`
-    const cur = pos.get(k) ?? { car: t.car, door: t.door, sides: new Set<Side | null>(), num: 0, den: 0 }
+    const cur = pos.get(k) ?? { car: t.car, door: t.door, sides: new Set<Side | null>(), num: 0, den: 0, share: 0, waits: [] }
     cur.sides.add(t.side)
     cur.den++
     if (seat.everSeated) cur.num++
+    cur.share += seatedShare(r) ?? unknownShare
+    const wait = seat.immediate ? 0 : seat.minutesToFirstSeat
+    if (wait !== null) cur.waits.push(wait)
     pos.set(k, cur)
   }
 
@@ -99,8 +122,8 @@ export function seatOutlook(rows: RideRow[]): SeatOutlook {
     seatPlaces: [...places.values()].sort((a, b) => b.count - a.count || a.place.localeCompare(b.place, 'ko')),
     positions: [...pos.values()]
       .filter((p) => p.den >= POSITION_MIN)
-      .sort((a, b) => wilsonLower(b.num, b.den) - wilsonLower(a.num, a.den))
-      .map((p) => ({ car: p.car, door: p.door, side: p.sides.size === 1 ? [...p.sides][0] : null, seat: ratio(p.num, p.den) })),
+      .sort((a, b) => wilsonLower(b.share, b.den) - wilsonLower(a.share, a.den))
+      .map((p) => ({ car: p.car, door: p.door, side: p.sides.size === 1 ? [...p.sides][0] : null, seat: ratio(p.num, p.den), minutesToSeat: { median: median(p.waits), n: p.waits.length } })),
     duration: { median: median(durations), n: durations.length },
   }
 }

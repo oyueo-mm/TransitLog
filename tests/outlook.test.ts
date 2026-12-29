@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { median, rowsOnRoute, seatOutlook, topRouteOutlooks, wilsonLower } from '../src/domain/outlook'
+import { median, rowsOnRoute, seatedShare, seatOutlook, topRouteOutlooks, wilsonLower } from '../src/domain/outlook'
 import { rideRows } from '../src/domain/stats'
 import type { SeatEvent, Trip } from '../src/domain/types'
 import { mkEvent, mkTrip } from './helpers'
@@ -32,6 +32,43 @@ describe('구간별 착석 요약', () => {
     expect(o.seatPlaces).toEqual([{ place: '다라', count: 8 }]) // '다라'·'다라역' 표기 차이는 합친다 (첫 표기 사용)
     expect(o.duration).toEqual({ median: 40, n: 22 })
     expect(o.positions.map((p) => [p.car, p.door, p.seat.num, p.seat.den])).toEqual([[10, 3, 8, 10], [3, 1, 2, 10]])
+  })
+
+  it('앉은 비율이 같아도 일찍 앉은 위치가 앞서고, 늦게 자주 앉은 위치보다 바로 앉은 위치가 앞설 수 있다', () => {
+    const trips: Trip[] = []
+    const events: SeatEvent[] = []
+    const add = (car: number, n: number, seatAt: string | null) => {
+      for (let i = 0; i < n; i++) {
+        const t = mkTrip({ ...base, car, door: 1, initialSeat: seatAt === '08:00' ? 'seated' : 'standing' })
+        trips.push(t)
+        if (seatAt && seatAt !== '08:00') events.push(mkEvent(t.id, { time: seatAt, state: 'seated' }))
+      }
+    }
+    add(1, 10, '08:36') // 10/10, 36분 뒤
+    add(2, 10, '08:04') // 10/10, 4분 뒤
+    add(3, 8, '08:00') // 8/10, 바로
+    add(3, 2, null)
+    const o = seatOutlook(rideRows(trips, events))
+    expect(o.positions.map((p) => p.car)).toEqual([2, 3, 1])
+    expect(o.positions.map((p) => p.minutesToSeat)).toEqual([{ median: 4, n: 10 }, { median: 0, n: 8 }, { median: 36, n: 10 }])
+    expect(o.positions[1].seat).toMatchObject({ num: 8, den: 10 }) // 보여 주는 비율의 뜻은 그대로다
+  })
+
+  it('앉은 시각을 모르면 점수를 매기지 않고, 순위에는 같은 구간의 평균을 쓴다', () => {
+    const trips: Trip[] = []
+    const events: SeatEvent[] = []
+    for (const [car, time] of [[1, '08:30'], [2, null], [3, '08:10']] as const) {
+      for (let i = 0; i < 5; i++) {
+        const t = mkTrip({ ...base, car, door: 1, initialSeat: 'standing' })
+        trips.push(t)
+        events.push(mkEvent(t.id, { time, state: 'seated' }))
+      }
+    }
+    const rows = rideRows(trips, events)
+    expect([rows[0], rows[5], rows[10]].map(seatedShare)).toEqual([0.25, null, 0.75])
+    const o = seatOutlook(rows)
+    expect(o.positions.map((p) => p.car)).toEqual([3, 2, 1])
+    expect(o.positions[1].minutesToSeat).toEqual({ median: null, n: 0 })
   })
 
   it('좌석을 기록하지 않은 탑승은 어느 분모에도 넣지 않는다', () => {
