@@ -84,6 +84,8 @@ export const byWeekday = (rows: RideRow[]) => {
   const order = ['월', '화', '수', '목', '금', '토', '일']
   return g.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))
 }
+export const byMonth = (rows: RideRow[]) =>
+  groupBy(rows, (r) => `${r.trip.date.slice(0, 4)}년 ${Number(r.trip.date.slice(5, 7))}월`).sort((a, b) => a.key.localeCompare(b.key, 'ko', { numeric: true }))
 export const byHourBucket = (rows: RideRow[]) =>
   groupBy(rows, (r) => hourBucket(r.trip.boardTime)).sort(
     (a, b) => HOUR_BUCKETS.indexOf(a.key) - HOUR_BUCKETS.indexOf(b.key),

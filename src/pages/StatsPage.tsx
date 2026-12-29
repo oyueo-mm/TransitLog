@@ -14,6 +14,7 @@ import {
   byHourBucket,
   byLine,
   byMode,
+  byMonth,
   byRoute,
   byTrainDestination,
   byWeekday,
@@ -25,25 +26,27 @@ import {
   seatRatios,
   type RideRow,
 } from '../domain/stats'
+import { averageDelay, doorToDoor, seatContrasts, seatOutcome } from '../domain/insights'
 import { topRouteOutlooks } from '../domain/outlook'
 import { seatCoverage, MIN_SAMPLE } from '../domain/coverage'
 import { CROWDING_LABEL, type Crowding } from '../domain/types'
-import { Chip, Empty, Section, destLabel } from '../ui/common'
+import { Chip, Empty, Ratio, Section, destLabel } from '../ui/common'
 import { OutlookFacts } from '../ui/Outlook'
 import { LineBadge } from '../ui/LineBadge'
-import { Bars, GroupTable, SeatMetric } from '../ui/statBits'
+import { Bars, GroupTable, SeatMetric, SeatOutcomeBar } from '../ui/statBits'
 import { FlowView } from './FlowView'
 import { MonthCalendar } from './CalendarPage'
-import { useAllEvents, useAllTrips } from '../ui/hooks'
+import { useAllDays, useAllEvents, useAllTrips } from '../ui/hooks'
 
 type Period = 'all' | '30' | '90' | 'custom'
 type Bucket = 'day' | 'week' | 'month'
-type Cut = 'line' | 'route' | 'weekday' | 'hour' | 'dest' | 'car' | 'spot'
-const CUTS: Array<[Cut, string]> = [['line', '노선'], ['route', '구간'], ['weekday', '요일'], ['hour', '시간대'], ['car', '칸'], ['spot', '칸·문'], ['dest', '행선지']]
+type Cut = 'line' | 'route' | 'month' | 'weekday' | 'hour' | 'dest' | 'car' | 'spot'
+const CUTS: Array<[Cut, string]> = [['line', '노선'], ['route', '구간'], ['month', '월'], ['weekday', '요일'], ['hour', '시간대'], ['car', '칸'], ['spot', '칸·문'], ['dest', '행선지']]
 
 export function StatsPage() {
   const trips = useAllTrips()
   const events = useAllEvents()
+  const days = useAllDays()
   const [params, setParams] = useSearchParams()
   const view = params.get('view') === 'flow' ? 'flow' : params.get('view') === 'calendar' ? 'calendar' : 'stats'
   const [period, setPeriod] = useState<Period>('all')
@@ -61,7 +64,7 @@ export function StatsPage() {
     return { rows: rideRows(inPeriod, events ?? []), counts: activityCounts(inPeriod), from, to }
   }, [trips, events, period, customFrom, customTo])
 
-  if (!trips || !events) return <div className="page"><p className="muted">불러오는 중…</p></div>
+  if (!trips || !events || !days) return <div className="page"><p className="muted">불러오는 중…</p></div>
 
   const seat = seatRatios(rows)
   const cov = seatCoverage(rows)
@@ -81,6 +84,7 @@ export function StatsPage() {
     switch (cut) {
       case 'line': return byLine(rows)
       case 'route': return byRoute(rows)
+      case 'month': return byMonth(rows)
       case 'weekday': return byWeekday(rows)
       case 'hour': return byHourBucket(rows)
       case 'dest': return byTrainDestination(subwayRows)
@@ -89,6 +93,10 @@ export function StatsPage() {
     }
   }
   const routes = topRouteOutlooks(rows)
+  const outcome = seatOutcome(rows)
+  const contrasts = seatContrasts(rows)
+  const door = doorToDoor(days.filter((d) => d.date >= from && d.date <= to))
+  const delay = averageDelay(rows)
 
   return (
     <div className="page">
@@ -98,7 +106,7 @@ export function StatsPage() {
       {trips.some((t) => t.kind === 'ride') && (
         <Link to="/recap" className="card recap-link">
           <strong>통학 결산 보기</strong>
-          <span className="muted small">학기별 총 이동 시간·서서 간 시간·달력 한눈에</span>
+          <span className="muted small">내 통학 유형과 배지, 자랑할 만한 기록 모음</span>
         </Link>
       )}
 
@@ -147,6 +155,37 @@ export function StatsPage() {
         <Empty>이 기간에 탑승 기록이 없습니다. 놓침·관찰 기록은 위의 종합 통계에 포함됩니다.</Empty>
       ) : (
         <>
+          <Section title="앉아서 갔나">
+            <SeatOutcomeBar o={outcome} total={rows.length} />
+          </Section>
+
+          <Section title="기록에서 찾은 차이">
+            {contrasts.length === 0 ? (
+              <p className="hint">같은 구간을 요일·시간대·혼잡도로 나눠 봤지만, 우연이 아니라고 볼 만큼 뚜렷한 착석 차이는 아직 없습니다. 기록이 쌓이면 여기에 나타납니다.</p>
+            ) : (
+              <>
+                <ul className="insights">
+                  {contrasts.map((c) => (
+                    <li key={`${c.by}|${c.route.line}|${c.route.boardPlace}|${c.route.alightPlace}`}>
+                      <strong>{c.by}에 따라 {Math.round(c.gap)}%p 차이</strong>
+                      <span className="insight-route">
+                        <LineBadge line={c.route.line} mode={c.route.mode} /> {c.route.boardPlace} → {c.route.alightPlace}
+                      </span>
+                      {[c.best, c.worst].map((s) => (
+                        <span key={s.key} className="insight-row">
+                          <span>{s.key}</span>
+                          <span className="time-rate-track"><span style={{ width: `${s.seat.pct}%` }} /></span>
+                          <Ratio num={s.seat.num} den={s.seat.den} />
+                        </span>
+                      ))}
+                    </li>
+                  ))}
+                </ul>
+                <p className="hint">같은 구간끼리만, 한 번이라도 앉은 비율을 견줬습니다. 과거 기록의 차이일 뿐 원인이나 앞으로의 착석을 뜻하지 않습니다.</p>
+              </>
+            )}
+          </Section>
+
           {routes.length > 0 && (
             <Section title="구간별 착석 공략">
               {routes.map(({ key, query, outlook }, i) => (
@@ -288,8 +327,22 @@ export function StatsPage() {
                 </Chip>
               ))}
             </div>
-            <GroupTable key={cut} groups={cutGroups()} limit={cut === 'car' ? 12 : cut === 'line' || cut === 'route' || cut === 'dest' || cut === 'spot' ? 10 : 7} labelOf={cut === 'dest' ? destLabel : undefined} />
+            <GroupTable key={cut} groups={cutGroups()} limit={cut === 'car' || cut === 'month' ? 12 : cut === 'line' || cut === 'route' || cut === 'dest' || cut === 'spot' ? 10 : 7} labelOf={cut === 'dest' ? destLabel : undefined} />
           </Section>
+
+          {(door.toSchool.n > 0 || door.fromSchool.n > 0 || delay.n > 0) && (
+            <Section title="걸린 시간">
+              <dl className="totals">
+                {([['집 → 학교 평균', door.toSchool, '일'], ['학교 → 집 평균', door.fromSchool, '일'], ['지연됐을 때 평균 지연', delay, '번']] as const).map(([label, v, unit]) => v.avg !== null && (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>{formatDuration(Math.round(v.avg))} <span className="muted">({v.n}{unit})</span></dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="hint">집과 학교 사이는 문 앞 기준으로 환승·대기·도보를 포함합니다.</p>
+            </Section>
+          )}
 
           <Section title="혼잡도 분포">
             {crowd.n === 0 ? (

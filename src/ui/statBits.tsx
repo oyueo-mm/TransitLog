@@ -2,7 +2,42 @@ import { TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { sampleNote } from '../domain/coverage'
 import type { Group } from '../domain/stats'
+import type { SeatOutcome } from '../domain/insights'
+import { formatDuration } from '../domain/time'
 import { Empty, Ratio } from './common'
+
+/** 탑승마다 한 번씩만 센 착석 결과. 모르는 기록도 자리를 차지하게 두어 비율이 부풀지 않는다 */
+export function SeatOutcomeBar({ o, total }: { o: SeatOutcome; total: number }) {
+  const parts = [
+    ['start', '처음부터 앉음', o.fromStart],
+    ['mid', '도중에 앉음', o.midway],
+    ['stood', '끝까지 서서', o.stoodAll],
+    ['unknown', '모름', o.unknown],
+  ] as const
+  const time = o.standingMinutes + o.seatedMinutes
+  return (
+    <>
+      <div className="outcome-bar" aria-hidden="true">
+        {parts.map(([k, , n]) => n > 0 && <span key={k} className={k} style={{ flexGrow: n }} />)}
+      </div>
+      <ul className="outcome-key">
+        {parts.map(([k, label, n]) => (k !== 'unknown' || n > 0) && (
+          <li key={k}>
+            <i className={k} aria-hidden="true" />
+            <span>{label}</span>
+            <strong>{Math.round((n / total) * 100)}%</strong>
+            <span className="muted">{n}번</span>
+          </li>
+        ))}
+      </ul>
+      {time > 0 && (
+        <p className="outcome-time">
+          탄 시간의 <strong>{Math.round((o.seatedMinutes / time) * 100)}%</strong>를 앉아서 갔습니다. <span className="muted">앉아서 {formatDuration(o.seatedMinutes)}, 서서 {formatDuration(o.standingMinutes)} (시각을 모두 아는 {o.timed}번 기준)</span>
+        </p>
+      )}
+    </>
+  )
+}
 
 export function Bars({ items, max }: { items: Array<{ key: string; count: number }>; max?: number }) {
   const m = max ?? Math.max(1, ...items.map((i) => i.count))
