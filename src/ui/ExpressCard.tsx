@@ -20,13 +20,14 @@ export interface Express {
   templateId?: string
 }
 
-/** 지금 탈 것 같은 경로: 방금 내린 뒤 갈아탈 경로 > 이 요일·시간대에 자주 탄 경로 */
+/** 지금 탈 것 같은 경로: 방금 내린 뒤 갈아탈 경로 > 마지막 하차역·요일·시간대에 맞는 자주 탄 경로 */
 export function nextExpress(all: Trip[], templates: RouteTemplate[], now: Date, mode?: Mode): Express | null {
   const hm = nowHm()
   const next = suggestTransfer(all, dateStr(now), hm)
   if (next && (!mode || next.fields.mode === mode)) return { fields: next.fields, title: '바로 갈아타기', reason: `${next.from}에서 내린 뒤 ${next.count}번 이어 탄 경로` }
-  const top = suggestRoutes(all, templates, { now, nowHm: hm, mode }, 1)[0]
-  if (!top || (top.count < 2 && !top.templateId)) return null
+  // 한 번만 타 본 경로는 버튼 한 번으로 기록할 만큼 확실하지 않으므로 건너뛴다
+  const top = suggestRoutes(all, templates, { now, nowHm: hm, mode }, Infinity).find((s) => s.count >= 2 || s.templateId)
+  if (!top) return null
   return { fields: top.fields, title: '바로 탑승', reason: top.reasons.slice(0, 2).join(' · '), templateId: top.templateId }
 }
 

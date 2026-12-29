@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { getSetting, saveTrip, setSetting, startRide, touchTemplate } from '../db/repo'
-import { suggestBoardFromPrevAlight, suggestObservations, suggestPositions, suggestRoutes, type RouteSuggestion, type SuggestedFields } from '../domain/recommend'
+import { lastAlight, suggestBoardFromPrevAlight, suggestObservations, suggestPositions, suggestRoutes, type RouteSuggestion, type SuggestedFields } from '../domain/recommend'
 import { canonicalName, formatTrainRoute, sameStation } from '../domain/stations'
 import { knownStations, suggestSeatPlaces } from '../domain/suggest'
 import { nowHm, todayStr } from '../domain/time'
@@ -103,7 +103,11 @@ function StartPanel() {
     if (last && last.mode === mode) {
       // 하차역을 비워 둔 '지난번 경로'가 같은 노선·승차역의 추천과 겹치면 한 번만 보여 준다
       if (!list.some((s) => s.fields.line === last.line && sameStation(s.fields.boardPlace, last.boardPlace))) {
-        list.unshift({ key: 'last', label: routeLabelOf(last) || '지난번 경로', fields: last, count: 0, score: 99, reasons: ['마지막 사용'] })
+        const item: RouteSuggestion = { key: 'last', label: routeLabelOf(last) || '지난번 경로', fields: last, count: 0, score: 99, reasons: ['마지막 사용'] }
+        // 이미 다른 역에 내렸다면 지난번에 탄 역은 지금 있는 곳이 아니므로 뒤로 보낸다
+        const from = lastAlight(all, todayStr(), hm)
+        if (from && !sameStation(last.boardPlace, from.place)) list.push(item)
+        else list.unshift(item)
       }
     }
     // 노선을 골랐다면 그 노선의 경로만 보여 준다
@@ -112,7 +116,7 @@ function StartPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [all, templates, mode, hm, observeHm, last, route.line])
 
-  // 바로 탑승 카드: 고른 경로 > 방금 내린 뒤 갈아탈 경로 > 이 요일·시간대에 자주 탄 경로
+  // 바로 탑승 카드: 고른 경로 > 방금 내린 뒤 갈아탈 경로 > 마지막 하차역·요일·시간대에 맞는 자주 탄 경로
   const picked = !!(route.line || route.boardPlace)
   const express = useMemo(() => {
     if (observing || !trips) return null

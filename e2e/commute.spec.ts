@@ -55,6 +55,21 @@ test('바로 갈아타기: 방금 내린 구간 뒤에 늘 타던 경로를 먼�
   await expect(card).toContainText(/1호선\s*가나역/)
 })
 
+test('마지막 하차역: 더 자주 탄 경로가 있어도 방금 내린 역에서 출발하는 경로를 먼저 추천한다', async ({ page }) => {
+  await at(page)
+  const h = history()
+  for (const date of ['2026-02-24', '2026-03-03']) h.trips.push(fakeTrip({ date, line: '3호선', boardPlace: '하늘역', alightPlace: '가나역', boardTime: '19:00', alightTime: '19:30' }))
+  // 처음 타 본 구간이라 이어 탄 이력(바로 갈아타기)은 없다
+  h.trips.push(fakeTrip({ date: '2026-03-09', line: '4호선', boardPlace: '바다역', alightPlace: '하늘', boardTime: '08:00', alightTime: '08:30' }))
+  await restoreBackup(page, h)
+  await gotoApp(page, 'quick')
+  const card = page.getByRole('region', { name: '바로 탑승' })
+  await expect(card).toContainText(/3호선\s*하늘역 → 가나역/)
+  await expect(card).toContainText('마지막 하차역에서 출발')
+  await expect(page.locator('button.route-row').first()).toContainText('하늘역')
+  await expectLayoutOk(page, '마지막 하차역 추천')
+})
+
 test('기록이 없으면 바로 탑승 카드를 보여 주지 않는다', async ({ page }) => {
   await gotoApp(page, 'quick')
   await expect(page.getByRole('button', { name: '지금 탑승' })).toBeVisible()
