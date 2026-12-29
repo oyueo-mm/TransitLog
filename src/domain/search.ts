@@ -52,6 +52,8 @@ export interface SearchFilters {
   kinds: RecordKind[]
   purposes: Purpose[]
   lines: string[]
+  /** 타거나 내린 곳 */
+  places: string[]
   boardStations: string[]
   alightStations: string[]
   destinations: string[]
@@ -84,6 +86,7 @@ export const EMPTY_FILTERS: SearchFilters = {
   kinds: [],
   purposes: [],
   lines: [],
+  places: [],
   boardStations: [],
   alightStations: [],
   destinations: [],
@@ -105,7 +108,7 @@ export function normalizeFilters(raw: unknown): SearchFilters {
   const out: SearchFilters = { ...EMPTY_FILTERS }
   if (!raw || typeof raw !== 'object') return out
   const r = raw as Record<string, unknown>
-  const multiple = new Set<keyof SearchFilters>(['weekdays', 'seatOutcome', 'lines', 'boardStations', 'alightStations'])
+  const multiple = new Set<keyof SearchFilters>(['weekdays', 'seatOutcome', 'lines', 'places', 'boardStations', 'alightStations'])
   for (const key of Object.keys(EMPTY_FILTERS) as Array<keyof SearchFilters>) {
     const def = EMPTY_FILTERS[key]
     const v = r[key]
@@ -128,7 +131,7 @@ export function activeFilterCount(f: SearchFilters): number {
   let n = f.q.trim() ? 1 : 0
   if (f.quick !== 'all' || f.dateFrom || f.dateTo) n++
   const groups: unknown[][] = [
-    f.weekdays, f.modes, f.kinds, f.purposes, f.lines, f.boardStations, f.alightStations, f.destinations, f.origins,
+    f.weekdays, f.modes, f.kinds, f.purposes, f.lines, f.places, f.boardStations, f.alightStations, f.destinations, f.origins,
     f.cars, f.doors, f.sides, f.waitOrders, f.seatOutcome, f.seatInitial, f.seatChange, f.seatFinal, f.crowding, f.delay,
   ]
   for (const g of groups) if (g.length) n++
@@ -418,6 +421,7 @@ export function matchRecord(rec: SearchRecord, f: SearchFilters, today: string):
   if (f.purposes.length && !anyOf(f.purposes, t.purpose)) return null
   if (f.lines.length && !(t.line && f.lines.some((l) => norm(l) === norm(t.line!)))) return null
   const st = (sel: string[], v: string | null) => sel.length === 0 || (!!v && sel.some((s) => stationKey(s) === stationKey(v)))
+  if (!st(f.places, t.boardPlace) && !st(f.places, t.alightPlace)) return null
   if (!st(f.boardStations, t.boardPlace) || !st(f.alightStations, t.alightPlace) || !st(f.destinations, t.trainDestination) || !st(f.origins, t.trainOrigin)) return null
   if (!anyOf(f.cars, t.car) || !anyOf(f.doors, t.door) || !anyOf(f.sides, t.side) || !anyOf(f.waitOrders, t.waitOrder)) return null
   if (f.boardFrom || f.boardTo) if (!inTimeRange(t.boardTime, f.boardFrom, f.boardTo)) return null

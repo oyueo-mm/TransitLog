@@ -1,22 +1,12 @@
 import { useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { addDays, dateStr, parseDate, todayStr, WEEKDAY_NAMES } from '../domain/time'
+import { addDays, monthGrid, parseDate, todayStr, WEEKDAY_NAMES } from '../domain/time'
 import { buildRecap, hoursText } from '../domain/recap'
 import { rideRows } from '../domain/stats'
 import { Section } from '../ui/common'
 import { useAllEvents, useAllTrips } from '../ui/hooks'
 import { DayView } from './DayView'
-
-function monthGrid(year: number, month: number): Array<string | null> {
-  const first = new Date(year, month, 1)
-  const startOffset = first.getDay()
-  const days = new Date(year, month + 1, 0).getDate()
-  const cells: Array<string | null> = Array(startOffset).fill(null)
-  for (let d = 1; d <= days; d++) cells.push(dateStr(new Date(year, month, d)))
-  while (cells.length % 7) cells.push(null)
-  return cells
-}
 
 /** 통계 화면의 '캘린더' 탭 */
 export function MonthCalendar() {
