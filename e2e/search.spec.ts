@@ -336,6 +336,45 @@ test.describe('고급 검색', () => {
     await expect(cards(page)).toHaveCount(1)
   })
 
+  test('바로 고르기·조건 제안·빈 결과에서 조건 풀기로 필터를 열지 않고 찾는다', async ({ page }) => {
+    await restoreBackup(page, seed())
+    await gotoApp(page, 'search')
+    const shortcuts = page.getByRole('group', { name: '바로 고르기' })
+    await expect(shortcuts.getByRole('button', { name: '등교' })).toHaveCount(0) // 해당하는 기록이 없으면 없다
+    await shortcuts.getByRole('button', { name: '지연' }).click()
+    await expect(cards(page)).toHaveCount(1)
+    await shortcuts.getByRole('button', { name: '지연' }).click()
+    await expect(cards(page)).toHaveCount(4)
+    // 입력한 말을 하차역 조건으로 바꾼다
+    const q = page.getByLabel('검색', { exact: true })
+    await q.fill('나나')
+    await expect(page.locator('.search-card-route mark').first()).toHaveText('나나')
+    await page.getByRole('group', { name: '조건으로 바꾸기' }).getByRole('button', { name: /하차 나나역/ }).click()
+    await expect(q).toHaveValue('')
+    await expect(cards(page)).toHaveCount(1)
+    // 결과가 없으면 풀 조건을 알려 준다
+    await q.fill('3호선')
+    await expect(cards(page)).toHaveCount(0)
+    await expectLayoutOk(page, '빈 결과')
+    await expectNoSeriousA11y(page, '빈 결과')
+    await page.getByRole('button', { name: '하차 나나역 빼면 1건' }).click()
+    await expect(cards(page)).toHaveCount(1)
+    await expect(cards(page).first()).toContainText('바바역')
+  })
+
+  test('조건 목록은 바깥을 누르거나 Esc 를 누르면 닫힌다', async ({ page }) => {
+    await restoreBackup(page, seed())
+    await openSearch(page)
+    const root = page.getByRole('group', { name: '승차역', exact: true })
+    await root.locator('summary').click()
+    await expect(root.getByRole('checkbox').first()).toBeVisible()
+    await page.getByRole('heading', { name: '검색·목록' }).click()
+    await expect(root.getByRole('checkbox').first()).toBeHidden()
+    await root.locator('summary').click()
+    await page.keyboard.press('Escape')
+    await expect(root.getByRole('checkbox').first()).toBeHidden()
+  })
+
   for (const w of [320, 360, 390]) {
     test(`${w}px 검색 화면 레이아웃`, async ({ page }) => {
       await page.setViewportSize({ width: w, height: 800 })
