@@ -1969,6 +1969,7 @@ a.recap-link:active { background: var(--accent); }
 /* 하차 예상·알림 */
 .alight-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .alight-row > svg { color: var(--muted); flex: none; }
+.alight-row > span { max-width: calc(100% - 26px); } /* 글이 길어도 아이콘과 같은 줄에 둔다 */
 .alight-row .btn-small { margin-left: auto; }
 .notice.due { display: grid; gap: 10px; background: var(--live-soft); border-color: var(--live); }
 .demo-banner { display: block; text-decoration: none; }
