@@ -1,6 +1,4 @@
-import { median, OUTLOOK_MIN, rowsOnRoute } from './outlook'
-import { tripDuration } from './seat'
-import { rideRows } from './stats'
+import { estimateRideTime, type RideTime } from './rideTime'
 import { formatHm, parseHm } from './time'
 import type { Trip } from './types'
 
@@ -11,22 +9,16 @@ export const REMIND_AFTER = 10
 /** 예상 시각에서 이만큼 지나면 알림을 새로 띄우지 않는다 (앱을 열면 화면에서 묻는다) */
 const ALERT_UNTIL = 30
 
-/** 같은 구간의 지난 탑승 시간(중앙값)으로 셈한 하차 예상 시각. 기록에는 눌러야만 들어간다 */
-export interface AlightPlan {
+/** 지난 탑승 시간으로 셈한 하차 예상 시각. 기록에는 눌러야만 들어간다 */
+export interface AlightPlan extends RideTime {
   time: string
-  minutes: number
-  n: number
 }
 
 export function alightPlan(trip: Trip, trips: Trip[]): AlightPlan | null {
   const board = parseHm(trip.boardTime)
-  if (board === null || !trip.alightPlace) return null
-  const past = rowsOnRoute(rideRows(trips, []), trip)
-    .map((r) => tripDuration(r.trip))
-    .filter((x): x is number => x !== null && x > 0)
-  if (past.length < OUTLOOK_MIN) return null
-  const minutes = Math.round(median(past)!)
-  return { time: formatHm((board + minutes) % 1440), minutes, n: past.length }
+  if (board === null) return null
+  const ride = estimateRideTime(trip, trips)
+  return ride && { time: formatHm(board + ride.minutes), ...ride }
 }
 
 export type AlertStage = 'first' | 'again'

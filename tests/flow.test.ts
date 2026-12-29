@@ -10,10 +10,12 @@ describe('하차 예상', () => {
   const past = [20, 30, 34].map((m, i) => leg(`2026-03-0${i + 1}`, '1호선', '가역', '나역', '08:00', `08:${m}`))
   const now = leg('2026-03-09', '1호선', '가역', '나역', '23:50', null, { ongoing: true })
   it('같은 구간의 중앙값으로 셈하고 자정을 넘긴다', () => {
-    expect(alightPlan(now, [...past, now])).toEqual({ time: '00:20', minutes: 30, n: 3 })
+    expect(alightPlan(now, [...past, now])).toEqual({ time: '00:20', minutes: 30, n: 3, similar: false })
   })
-  it('기록이 3번 미만이거나 하차역을 모르면 예상하지 않는다', () => {
-    expect(alightPlan(now, past.slice(1))).toBeNull()
+  it('버스 기록이 3번 미만이거나 하차역을 모르면 예상하지 않는다', () => {
+    const bus = past.map((t) => ({ ...t, mode: 'bus' as const }))
+    expect(alightPlan({ ...now, mode: 'bus' }, bus.slice(1))).toBeNull()
+    expect(alightPlan({ ...now, mode: 'bus' }, bus)).toMatchObject({ minutes: 30, similar: false })
     expect(alightPlan({ ...now, alightPlace: null }, past)).toBeNull()
   })
   it('예상 시각(또는 몇 분 전)과 10분 뒤에 알리고, 한참 지나면 알리지 않는다', () => {

@@ -41,6 +41,20 @@ test.describe('하차 알림', () => {
     expect(await trip(page, a.id)).toMatchObject({ ongoing: true, alightTime: null })
   })
 
+  test('지하철은 반대 방향으로 한 번만 탔어도 비슷한 구간 기준으로 예상한다', async ({ page }) => {
+    await at(page, '08:10')
+    const back = fakeTrip({ date: '2026-03-06', line: '1호선', boardPlace: '다라역', alightPlace: '가나역', boardTime: '18:00', alightTime: '18:30' })
+    await restoreBackup(page, { trips: [back, riding()] })
+    await gotoApp(page, 'quick')
+    await expect(page.locator('.alight-row')).toContainText('08:30쯤 하차 예상 · 비슷한 구간 기준')
+    await expectLayoutOk(page, '비슷한 구간 예상')
+    await at(page, '08:31')
+    await page.reload()
+    await expect(page.locator('.notice.due')).toContainText('비슷한 구간 기록으로는 08:30쯤 다라역에 도착해요')
+    await expectLayoutOk(page, '비슷한 구간 하차 확인')
+    await page.screenshot({ path: test.info().outputPath('similar.png') })
+  })
+
   test('타는 동안 알림창에 남고, 알림의 버튼을 누른 시각으로 하차한다', async ({ page }) => {
     // 테스트용 Chromium(headless shell)은 알림을 항상 거부하므로 표시·조회만 기록기로 바꾼다
     await page.addInitScript(() => {
