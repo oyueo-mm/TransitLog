@@ -336,9 +336,57 @@ test.describe('고급 검색', () => {
     await expect(cards(page)).toHaveCount(1)
   })
 
-  test('바로 고르기·조건 제안·빈 결과에서 조건 풀기로 필터를 열지 않고 찾는다', async ({ page }) => {
+  test('어디에서·언제: 장소를 고르면 달력이 그 장소의 날짜만 세고, 날짜를 고르면 그 장소·그날 기록만 나온다', async ({ page }) => {
     await restoreBackup(page, seed())
     await gotoApp(page, 'search')
+    const where = page.getByRole('button', { name: /^어디에서(?! 지우기)/ })
+    const when = page.getByRole('button', { name: /^언제(?! 지우기)/ })
+    await where.click()
+    const places = page.getByRole('group', { name: '장소 고르기' })
+    await expect(places.getByRole('button').nth(1)).toContainText('3건') // 가가 = 가가역
+    await expectLayoutOk(page, '어디에서')
+    await expectNoSeriousA11y(page, '어디에서')
+    await places.getByRole('button', { name: /^가가/ }).click()
+    await expect(places).toHaveCount(0)
+    await expect(cards(page)).toHaveCount(3)
+    await when.click()
+    await expect(page.getByRole('button', { name: '3월 2일, 2건' })).toBeEnabled()
+    await expect(page.getByRole('button', { name: '3월 4일, 기록 없음' })).toBeDisabled() // 바바역만 있는 날
+    await expectLayoutOk(page, '언제')
+    await expectNoSeriousA11y(page, '언제')
+    await page.getByRole('button', { name: '3월 2일, 2건' }).click()
+    await expect(when).toContainText('3월 2일 (월)')
+    await expect(cards(page)).toHaveCount(2)
+    // 날짜를 고른 뒤에는 장소 건수도 그날 기준이다
+    await where.click()
+    await page.getByRole('button', { name: '내린 곳', exact: true }).click()
+    await expect(cards(page)).toHaveCount(0)
+    await expect(places.getByRole('button', { name: /^나나역/ })).toContainText('1건')
+    await page.getByLabel('장소 이름').fill('나나')
+    await expect(places.getByRole('button')).toHaveCount(1)
+    await places.getByRole('button', { name: /^나나역/ }).click()
+    await expect(where).toContainText('나나역 하차')
+    await expect(cards(page)).toHaveCount(1)
+    // 하나씩 지운다
+    await page.getByRole('button', { name: '언제 지우기' }).click()
+    await expect(when).toContainText('모든 날짜')
+    await page.getByRole('button', { name: '어디에서 지우기' }).click()
+    await expect(cards(page)).toHaveCount(4)
+    // 한 달 전체, 직접 지정
+    await when.click()
+    await page.getByRole('button', { name: '2026년 3월 전체 4건' }).click()
+    await expect(when).toContainText('2026년 3월')
+    await when.click()
+    await page.getByLabel('날짜 범위 시작').fill('2026-03-03')
+    await expect(cards(page)).toHaveCount(2)
+    await page.keyboard.press('Escape')
+    await expect(page.getByLabel('날짜 범위 시작')).toHaveCount(0)
+    await expect(when).toBeFocused()
+  })
+
+  test('바로 고르기·조건 제안·빈 결과에서 조건 풀기', async ({ page }) => {
+    await restoreBackup(page, seed())
+    await openSearch(page)
     const shortcuts = page.getByRole('group', { name: '바로 고르기' })
     await expect(shortcuts.getByRole('button', { name: '등교' })).toHaveCount(0) // 해당하는 기록이 없으면 없다
     await shortcuts.getByRole('button', { name: '지연' }).click()

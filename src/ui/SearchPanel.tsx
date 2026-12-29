@@ -12,7 +12,6 @@ import {
   suggestionsFrom,
   toRecords,
   type DelayFilter,
-  type QuickRange,
   type SearchFilters,
   type SearchMatch,
   type SeatChange,
@@ -22,8 +21,9 @@ import {
   type SortKey,
   type TimeStep,
 } from '../domain/search'
-import { QUICK_LABEL, activeConditions, highlightParts, relaxations, suggestFilters } from '../domain/searchAssist'
+import { activeConditions, highlightParts, relaxations, suggestFilters } from '../domain/searchAssist'
 import { formatHm, parseDate, parseHm, todayStr, WEEKDAY_NAMES } from '../domain/time'
+import { NO_DATE, NO_PLACE } from '../domain/whereWhen'
 import { CROWDING_LABEL, KIND_LABEL, MODE_LABEL, PURPOSE_LABEL, SIDE_LABEL, type Crowding, type Mode, type Purpose, type RecordKind, type SeatEvent, type Side, type Trip } from '../domain/types'
 import { Empty } from './common'
 import { LineBadge } from './LineBadge'
@@ -33,9 +33,9 @@ import { seatChangePath } from '../domain/seatCard'
 import { formatTrainRoute } from '../domain/stations'
 import { SearchMultiSelect } from './SearchMultiSelect'
 import { CollapsedTimeInput } from './CollapsedTimeInput'
+import { WhereWhen } from './WhereWhen'
 
 const PAGE = 30
-const QUICK_ORDER: QuickRange[] = ['all', 'today', 'week', 'month', '30', '90', 'custom']
 const STORE_KEY = 'transitlog.search.v1'
 
 interface Saved {
@@ -99,27 +99,13 @@ function Single<T extends string | number>({ label, options, values, onChange, h
     </div>
   )
 }
-function Range({ label, from, to, onChange, kind }: { label: string; from: string | null; to: string | null; onChange: (a: string | null, b: string | null) => void; kind: 'time' | 'date' }) {
-  if (kind === 'time') {
-    return (
-      <div className="field search-time-field" role="group" aria-label={label}>
-        <div className="field-label">{label}</div>
-        <div className="search-time-range">
-          <CollapsedTimeInput label={`${label} 시작`} value={from} onChange={(v) => onChange(v, to)} />
-          <CollapsedTimeInput label={`${label} 끝`} value={to} onChange={(v) => onChange(from, v)} />
-        </div>
-      </div>
-    )
-  }
+function Range({ label, from, to, onChange }: { label: string; from: string | null; to: string | null; onChange: (a: string | null, b: string | null) => void }) {
   return (
-    <div className="field" role="group" aria-label={label}>
+    <div className="field search-time-field" role="group" aria-label={label}>
       <div className="field-label">{label}</div>
-      <div className="field-row">
-        <input type={kind} aria-label={`${label} 시작`} value={from ?? ''} onChange={(e) => onChange(e.target.value || null, to)} />
-        <span className="suffix" aria-hidden="true">
-          ~
-        </span>
-        <input type={kind} aria-label={`${label} 끝`} value={to ?? ''} onChange={(e) => onChange(from, e.target.value || null)} />
+      <div className="search-time-range">
+        <CollapsedTimeInput label={`${label} 시작`} value={from} onChange={(v) => onChange(v, to)} />
+        <CollapsedTimeInput label={`${label} 끝`} value={to} onChange={(v) => onChange(from, v)} />
       </div>
     </div>
   )
@@ -282,8 +268,8 @@ export function SearchPanel({ trips, events }: { trips: Trip[]; events: SeatEven
     [trips],
   )
 
-  const count = activeFilterCount(filters)
-  const filterCount = count - (filters.q.trim() ? 1 : 0)
+  // 장소와 날짜는 맨 위 두 칸에 보이므로 필터 개수와 칩에는 넣지 않는다
+  const filterCount = activeFilterCount({ ...filters, q: '', ...NO_PLACE, ...NO_DATE })
   const reset = () => {
     setFilters(EMPTY_FILTERS)
     setShown(PAGE)
@@ -307,38 +293,30 @@ export function SearchPanel({ trips, events }: { trips: Trip[]; events: SeatEven
   }
   const timeActive = filters.boardFrom !== null || filters.boardTo !== null
   const [timeOpen, setTimeOpen] = useState(timeActive)
-  const conditions = activeConditions(filters)
   const suggestions = useMemo(() => suggestFilters(records, filters, today), [records, filters, today])
   const relax = useMemo(() => (matches.length === 0 ? relaxations(records, filters, today) : []), [matches.length, records, filters, today])
-  // 자주 찾는 조건은 필터를 열지 않고 한 번에 켜고 끈다. 해당하는 기록이 하나도 없으면 보이지 않는다
+  // 자주 찾는 조건은 필터 맨 위에서 한 번에 켜고 끈다. 해당하는 기록이 하나도 없으면 보이지 않는다
   const shortcuts: Array<{ label: string; on: boolean; useful: boolean; apply: Partial<SearchFilters>; off: Partial<SearchFilters> }> = [
-    ...(['week', 'month'] as const).map((v) => ({ label: QUICK_LABEL[v], on: filters.quick === v, useful: true, apply: { quick: v, dateFrom: null, dateTo: null }, off: { quick: 'all' as const } })),
     ...(['to_school', 'from_school'] as const).map((v) => ({ label: PURPOSE_LABEL[v], on: filters.purposes[0] === v, useful: trips.some((t) => t.purpose === v), apply: { purposes: [v] }, off: { purposes: [] } })),
     { label: '착석', on: filters.seatOutcome.length === 1 && filters.seatOutcome[0] === 'ever', useful: records.some((r) => r.facts.summary.everSeated === true), apply: { seatOutcome: ['ever'] }, off: { seatOutcome: [] } },
     { label: '지연', on: filters.delay[0] === 'yes', useful: trips.some((t) => (t.delayMinutes ?? 0) > 0), apply: { delay: ['yes'] }, off: { delay: [] } },
   ]
-  // 입력 중에는 제안이 그 자리를 대신해 결과가 아래로 밀리지 않게 한다
-  const showShortcuts = trips.length > 0 && suggestions.length === 0
-  // 바로 고르기에서 켜진 것은 그 버튼으로 풀 수 있으므로 칩으로 한 번 더 보이지 않는다
-  const onKeys = new Set(shortcuts.filter((s) => showShortcuts && s.on).map((s) => Object.keys(s.off)[0]))
-  const chips = conditions.filter((c) => !onKeys.has(Object.keys(c.clear)[0]))
+  const chips = activeConditions({ ...filters, ...NO_PLACE, ...NO_DATE })
   // 상세 조건을 접어 두어도 그 안에 몇 개가 걸려 있는지 알 수 있게 한다
-  const advCount = activeFilterCount({ ...filters, q: '', quick: 'all', dateFrom: null, dateTo: null, boardFrom: null, boardTo: null, seatOutcome: [], lines: [], boardStations: [], alightStations: [], weekdays: [] })
+  const advCount = activeFilterCount({ ...filters, q: '', ...NO_PLACE, ...NO_DATE, boardFrom: null, boardTo: null, seatOutcome: [], lines: [], weekdays: [] })
 
   return (
     <div data-testid="search-panel">
+      <WhereWhen records={records} filters={filters} today={today} set={set} />
       <div className="search-box">
         <Search size={20} aria-hidden="true" />
-        <input id="q" type="search" aria-label="검색" placeholder="노선·역·칸-문(10-3)·착석·메모" value={filters.q} onChange={(e) => set({ q: e.target.value })}
+        <input id="q" type="search" aria-label="검색" placeholder="노선·메모·칸-문(10-3) 등 검색어" value={filters.q} onChange={(e) => set({ q: e.target.value })}
           enterKeyHint="search" autoComplete="off"
           // 결과는 입력하는 대로 나오므로 Enter 는 화면을 가린 키보드만 닫는다
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur() }} />
       </div>
       {suggestions.length > 0 && <div className="chips search-suggest" role="group" aria-label="조건으로 바꾸기">
         {suggestions.map((s) => <button type="button" className="chip is-small is-suggest" key={`${s.kind} ${s.value}`} onClick={() => set(s.patch)}><span className="muted">{s.kind}</span> {s.value} <span className="muted">{s.count}건</span></button>)}
-      </div>}
-      {showShortcuts && <div className="chips search-shortcuts" role="group" aria-label="바로 고르기">
-        {shortcuts.filter((s) => s.useful || s.on).map((s) => <button type="button" className={`chip is-small ${s.on ? 'is-on' : ''}`} key={s.label} aria-pressed={s.on} onClick={() => set(s.on ? s.off : s.apply)}>{s.label}</button>)}
       </div>}
       <div className="search-toolbar">
         <button type="button" className="btn-small" aria-expanded={panel} aria-controls="search-filters" onClick={() => setPanel(!panel)}>
@@ -361,20 +339,16 @@ export function SearchPanel({ trips, events }: { trips: Trip[]; events: SeatEven
       </div>}
 
       {panel && <div id="search-filters" className="search-filters">
-      <div className="field">
-        <label className="field-label" htmlFor="date-quick">날짜·기간</label>
-        <select id="date-quick" aria-label="날짜·기간" value={filters.quick} onChange={(e) => set({ quick: e.target.value as QuickRange })}>
-          {QUICK_ORDER.map((v) => <option key={v} value={v}>{QUICK_LABEL[v]}</option>)}
-        </select>
-        {filters.quick === 'custom' && <Range label="날짜 범위" kind="date" from={filters.dateFrom} to={filters.dateTo} onChange={(a, b) => set({ dateFrom: a, dateTo: b })} />}
-      </div>
+      {shortcuts.some((s) => s.useful || s.on) && <div className="chips search-shortcuts" role="group" aria-label="바로 고르기">
+        {shortcuts.filter((s) => s.useful || s.on).map((s) => <button type="button" className={`chip is-small ${s.on ? 'is-on' : ''}`} key={s.label} aria-pressed={s.on} onClick={() => set(s.on ? s.off : s.apply)}>{s.label}</button>)}
+      </div>}
       <details className="fold time-search-panel" open={timeOpen} onToggle={(e) => setTimeOpen(e.currentTarget.open)}>
         <summary>
           <span><Clock3 size={16} className="inline-icon" aria-hidden="true" /> 탑승 시간으로 찾기</span>
           {timeActive && <span className="muted small">{filters.boardFrom ?? '00:00'}~{filters.boardTo ?? '23:59'}</span>}
         </summary>
         <div className="fold-body">
-        <Range label="승차 시각" kind="time" from={filters.boardFrom} to={filters.boardTo} onChange={(a, b) => { setWindowSize(null); set({ boardFrom: a, boardTo: b }) }} />
+        <Range label="승차 시각" from={filters.boardFrom} to={filters.boardTo} onChange={(a, b) => { setWindowSize(null); set({ boardFrom: a, boardTo: b }) }} />
         <div className="time-center-row">
           <CollapsedTimeInput label="기준 시각" value={center} onChange={changeCenter} clearable={false} />
           <div className="field time-window-field">
@@ -412,7 +386,7 @@ export function SearchPanel({ trips, events }: { trips: Trip[]; events: SeatEven
 
           <Single<string> label="열차 출발지" options={sug.origin.map((value) => ({ value, label: value }))} values={filters.origins} onChange={(origins) => set({ origins })} />
 
-          <Range label="하차 시각" kind="time" from={filters.alightFrom} to={filters.alightTo} onChange={(a, b) => set({ alightFrom: a, alightTo: b })} />
+          <Range label="하차 시각" from={filters.alightFrom} to={filters.alightTo} onChange={(a, b) => set({ alightFrom: a, alightTo: b })} />
           <div className="field" role="group" aria-label="소요 시간">
             <div className="field-label">소요 시간(분)</div>
             <div className="field-row">

@@ -81,6 +81,15 @@ export function weekdayKo(s: string): string {
 }
 export const WEEKDAY_NAMES = WEEKDAYS
 
+/** 일요일부터 시작하는 한 달 달력의 칸 (빈 칸은 null). month 는 0부터 */
+export function monthGrid(year: number, month: number): Array<string | null> {
+  const days = new Date(year, month + 1, 0).getDate()
+  const cells: Array<string | null> = Array(new Date(year, month, 1).getDay()).fill(null)
+  for (let d = 1; d <= days; d++) cells.push(dateStr(new Date(year, month, d)))
+  while (cells.length % 7) cells.push(null)
+  return cells
+}
+
 export function isValidDate(y: number, m: number, d: number): boolean {
   const dt = new Date(y, m - 1, d)
   return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d

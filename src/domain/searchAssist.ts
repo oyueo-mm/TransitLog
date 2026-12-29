@@ -1,6 +1,7 @@
 import { norm, search, suggestionsFrom, type QuickRange, type SearchFilters, type SearchRecord } from './search'
 import { stationKey } from './stations'
-import { WEEKDAY_NAMES } from './time'
+import { parseDate, WEEKDAY_NAMES } from './time'
+import { monthRange } from './whereWhen'
 import { CROWDING_LABEL, KIND_LABEL, MODE_LABEL, PURPOSE_LABEL, SIDE_LABEL } from './types'
 
 /** 검색을 덜 입력하고도 하게 돕는 계산 (순수 함수). 제안하는 값은 모두 저장된 기록에서만 나온다. */
@@ -13,6 +14,23 @@ export const QUICK_LABEL: Record<QuickRange, string> = {
   '30': '최근 30일',
   '90': '최근 90일',
   custom: '직접 지정',
+}
+
+/** 고른 기간을 짧게. 하루나 한 달을 통째로 고르면 그렇게 읽고, 올해 날짜면 연도를 뺀다 */
+export function whenLabel(f: SearchFilters, today = ''): string {
+  if (f.quick !== 'custom') return QUICK_LABEL[f.quick]
+  const { dateFrom: from, dateTo: to } = f
+  if (!from && !to) return QUICK_LABEL.all
+  if (from && from === to) {
+    const [y, m, d] = from.split('-')
+    return `${y === today.slice(0, 4) ? '' : `${y}년 `}${Number(m)}월 ${Number(d)}일 (${WEEKDAY_NAMES[parseDate(from).getDay()]})`
+  }
+  if (from && to) {
+    const month = from.slice(0, 7)
+    const whole = monthRange(month)
+    if (from === whole.from && to === whole.to) return `${month.slice(0, 4)}년 ${Number(month.slice(5))}월`
+  }
+  return `${from ?? '처음'}~${to ?? '지금'}`
 }
 
 export interface Condition {
@@ -28,8 +46,9 @@ export function activeConditions(f: SearchFilters): Condition[] {
     const values = f[key] as unknown as Array<SearchFilters[K] extends Array<infer T> ? T : never>
     for (const v of values) out.push({ label: label(v), clear: { [key]: values.filter((x) => x !== v) } as Partial<SearchFilters> })
   }
-  if (f.quick !== 'all') out.push({ label: f.quick === 'custom' ? `${f.dateFrom ?? '처음'}~${f.dateTo ?? '지금'}` : QUICK_LABEL[f.quick], clear: { quick: 'all', dateFrom: null, dateTo: null } })
+  if (f.quick !== 'all') out.push({ label: whenLabel(f), clear: { quick: 'all', dateFrom: null, dateTo: null } })
   each('lines', (v) => v)
+  each('places', (v) => v)
   each('boardStations', (v) => `승차 ${v}`)
   each('alightStations', (v) => `하차 ${v}`)
   each('seatOutcome', (v) => ({ initial: '처음부터 착석', mid: '중간 착석', ever: '한 번이라도 착석', stoodAll: '끝까지 서 있었음', unknown: '착석 여부 미확인' })[v])
