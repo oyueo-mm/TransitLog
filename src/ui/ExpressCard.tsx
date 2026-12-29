@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Armchair, PersonStanding } from 'lucide-react'
-import { setSetting, startRide, touchTemplate } from '../db/repo'
+import { deleteTrip, ongoingTrip, setSetting, startRide, touchTemplate } from '../db/repo'
 import { rowsOnRoute, seatOutlook } from '../domain/outlook'
 import { routeLabel, suggestRoutes, suggestTransfer, type SuggestedFields } from '../domain/recommend'
 import { formatTrainRoute } from '../domain/stations'
@@ -30,14 +30,25 @@ export function nextExpress(all: Trip[], templates: RouteTemplate[], now: Date, 
   return { fields: top.fields, title: '바로 탑승', reason: top.reasons.slice(0, 2).join(' · '), templateId: top.templateId }
 }
 
+/** 탑승 시작을 알린다. 한 번에 저장되는 버튼이라 잘못 눌렀을 때 바로 되돌릴 수 있게 한다 */
+export function toastRideStarted(trip: Trip) {
+  toast('탑승을 시작했습니다', {
+    label: '실행 취소',
+    run: async () => {
+      if ((await ongoingTrip())?.id !== trip.id) return toast('이미 하차한 탑승이라 되돌리지 못했습니다')
+      await deleteTrip(trip.id)
+    },
+  })
+}
+
 /** 추천 경로 그대로 탑승을 시작한다. 좌석 상태는 사용자가 누른 값이다 */
 export async function startExpressRide(e: Express, seat: SeatState): Promise<void> {
   const f = e.fields
   const mode = f.mode ?? 'subway'
-  await startRide({ ...emptyTripDraft(todayStr(), mode), ...f, mode, boardTime: nowHm(), initialSeat: seat }, [])
+  const trip = await startRide({ ...emptyTripDraft(todayStr(), mode), ...f, mode, boardTime: nowHm(), initialSeat: seat }, [])
   await setSetting(LAST_KEY, { ...f, mode, alightPlace: null })
   if (e.templateId) await touchTemplate(e.templateId)
-  toast('탑승을 시작했습니다')
+  toastRideStarted(trip)
 }
 
 /** 승차역에서 하차역까지를 노선 색 선으로 잇는다 */

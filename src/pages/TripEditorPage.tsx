@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams, Link } from 'react-router-dom'
 import { db } from '../db/db'
 import { deleteTrip, getTripWithEvents, restoreTrip, saveTemplate, saveTrip, templateFromTrip, defaultTemplateName } from '../db/repo'
@@ -46,6 +46,7 @@ export function TripEditorPage() {
   const [existing, setExisting] = useState<Trip | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const dirty = useRef(false)
 
   useEffect(() => {
     let alive = true
@@ -92,7 +93,9 @@ export function TripEditorPage() {
       const base = existing ? { ...existing, ...draft } : draft
       const saved = await saveTrip(base as Trip | TripDraft, draft.kind === 'ride' ? events : [])
       toast('저장했습니다')
-      nav(returnTo ?? `/day/${saved.date}`, { replace: true })
+      // 날짜를 옮겼다면 보던 하루에는 이 기록이 없다. 옮긴 날로 간다
+      const moved = !!existing && saved.date !== existing.date && returnTo !== '/search'
+      nav((!moved && returnTo) || `/day/${saved.date}`, { replace: true })
     } catch (e) {
       setError(`저장하지 못했습니다: ${(e as Error).message}`)
     } finally {
@@ -122,12 +125,19 @@ export function TripEditorPage() {
       <header className="page-head">
         <h1>{isNew ? '기록 추가' : '기록 수정'}</h1>
       </header>
-      {trips && <TripForm value={draft} events={events} onChange={(d, e) => (setDraft(d), setEvents(e))} history={trips} historyEvents={events$ ?? []} />}
+      {trips && <TripForm value={draft} events={events} onChange={(d, e) => {
+        dirty.current = true
+        setDraft(d)
+        setEvents(e)
+      }} history={trips} historyEvents={events$ ?? []} />}
       <div className="formbar">
         <button className="btn-primary" onClick={save} disabled={saving}>
           저장
         </button>
-        <button className="btn-secondary" onClick={() => nav(-1)}>
+        <button className="btn-secondary" onClick={() => {
+          if (dirty.current && !window.confirm('저장하지 않은 내용을 버리고 나갈까요?')) return
+          nav(-1)
+        }}>
           취소
         </button>
       </div>

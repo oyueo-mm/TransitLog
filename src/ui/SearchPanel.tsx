@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronUp, Clock3, Search, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, Clock3, Search, SlidersHorizontal, X } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   EMPTY_FILTERS,
@@ -41,6 +41,8 @@ interface Saved {
   sort: SortKey
   shown: number
   open: boolean
+  /** 필터 영역을 펼쳤는지 */
+  panel: boolean
   scrollY: number
   group: 'date' | 'time' | 'none'
   step: TimeStep
@@ -57,6 +59,7 @@ function load(): Saved {
         sort: (['newest', 'oldest', 'timeAsc', 'timeDesc', 'durationDesc', 'durationAsc'] as SortKey[]).includes(raw.sort as SortKey) ? (raw.sort as SortKey) : 'newest',
         shown: typeof raw.shown === 'number' && raw.shown >= PAGE ? raw.shown : PAGE,
         open: !!raw.open,
+        panel: !!raw.panel,
         scrollY: typeof raw.scrollY === 'number' ? raw.scrollY : 0,
         group: raw.group === 'time' || raw.group === 'none' ? raw.group : 'date',
         step: ([5, 10, 15, 30, 60] as number[]).includes(raw.step as number) ? raw.step as TimeStep : 15,
@@ -67,7 +70,7 @@ function load(): Saved {
   } catch {
     /* 저장소를 쓸 수 없으면 기본값으로 시작 */
   }
-  return { filters: EMPTY_FILTERS, sort: 'newest', shown: PAGE, open: false, scrollY: 0, group: 'date', step: 15, center: '08:00', windowSize: null }
+  return { filters: EMPTY_FILTERS, sort: 'newest', shown: PAGE, open: false, panel: false, scrollY: 0, group: 'date', step: 15, center: '08:00', windowSize: null }
 }
 
 function save(s: Saved) {
@@ -200,6 +203,7 @@ export function SearchPanel({ trips, events }: { trips: Trip[]; events: SeatEven
   const [sort, setSort] = useState<SortKey>(init.sort)
   const [shown, setShown] = useState(init.shown)
   const [open, setOpen] = useState(init.open)
+  const [panel, setPanel] = useState(init.panel)
   const [group, setGroup] = useState(init.group)
   const [step, setStep] = useState<TimeStep>(init.step)
   const [center, setCenter] = useState(init.center)
@@ -214,15 +218,15 @@ export function SearchPanel({ trips, events }: { trips: Trip[]; events: SeatEven
 
   // 상태와 스크롤 위치를 보관해 상세 화면에서 돌아와도 그대로 보이게 한다
   useEffect(() => {
-    save({ filters, sort, shown, open, scrollY: scrollRef.current, group, step, center, windowSize })
-  }, [filters, sort, shown, open, group, step, center, windowSize])
+    save({ filters, sort, shown, open, panel, scrollY: scrollRef.current, group, step, center, windowSize })
+  }, [filters, sort, shown, open, panel, group, step, center, windowSize])
   useEffect(() => {
     let t: number | undefined
     const onScroll = () => {
       window.clearTimeout(t)
       t = window.setTimeout(() => {
         scrollRef.current = window.scrollY
-        save({ filters, sort, shown, open, scrollY: window.scrollY, group, step, center, windowSize })
+        save({ filters, sort, shown, open, panel, scrollY: window.scrollY, group, step, center, windowSize })
       }, 120)
     }
     window.addEventListener('scroll', onScroll, { passive: true })
@@ -230,7 +234,7 @@ export function SearchPanel({ trips, events }: { trips: Trip[]; events: SeatEven
       window.removeEventListener('scroll', onScroll)
       window.clearTimeout(t)
     }
-  }, [filters, sort, shown, open, group, step, center, windowSize])
+  }, [filters, sort, shown, open, panel, group, step, center, windowSize])
 
   const today = todayStr()
   const records = useMemo(() => toRecords(trips, events), [trips, events])
@@ -261,6 +265,7 @@ export function SearchPanel({ trips, events }: { trips: Trip[]; events: SeatEven
   )
 
   const count = activeFilterCount(filters)
+  const filterCount = count - (filters.q.trim() ? 1 : 0)
   const reset = () => {
     setFilters(EMPTY_FILTERS)
     setShown(PAGE)
@@ -301,6 +306,23 @@ export function SearchPanel({ trips, events }: { trips: Trip[]; events: SeatEven
     ...filters.weekdays.map((v) => ({ label: `${WEEKDAY_NAMES[v]}요일`, clear: () => set({ weekdays: filters.weekdays.filter((x) => x !== v) }) })),
     ...filters.seatInitial.map((v) => ({ label: v === 'standing' ? '서서 탑승' : v === 'seated' ? '처음부터 착석' : '좌석 미기록', clear: () => set({ seatInitial: filters.seatInitial.filter((x) => x !== v) }) })),
     ...(timeActive ? [{ label: `승차 ${filters.boardFrom ?? '00:00'}~${filters.boardTo ?? '23:59'}`, clear: () => set({ boardFrom: null, boardTo: null }) }] : []),
+    // 필터를 접어 두어도 무엇이 걸려 있는지 빠짐없이 보여 준다
+    ...(filters.quick !== 'all' ? [{ label: filters.quick === 'custom' ? `${filters.dateFrom ?? '처음'}~${filters.dateTo ?? '지금'}` : quick.find(([v]) => v === filters.quick)![1], clear: () => set({ quick: 'all', dateFrom: null, dateTo: null }) }] : []),
+    ...filters.modes.map((v) => ({ label: MODE_LABEL[v], clear: () => set({ modes: [] }) })),
+    ...filters.kinds.map((v) => ({ label: KIND_LABEL[v], clear: () => set({ kinds: [] }) })),
+    ...filters.purposes.map((v) => ({ label: `목적 ${PURPOSE_LABEL[v]}`, clear: () => set({ purposes: [] }) })),
+    ...filters.origins.map((v) => ({ label: `${v} 출발 열차`, clear: () => set({ origins: [] }) })),
+    ...filters.destinations.map((v) => ({ label: `${v}행`, clear: () => set({ destinations: [] }) })),
+    ...(filters.alightFrom || filters.alightTo ? [{ label: `하차 ${filters.alightFrom ?? '00:00'}~${filters.alightTo ?? '23:59'}`, clear: () => set({ alightFrom: null, alightTo: null }) }] : []),
+    ...(filters.durMin !== null || filters.durMax !== null ? [{ label: `소요 ${filters.durMin ?? 0}~${filters.durMax ?? ''}분`, clear: () => set({ durMin: null, durMax: null }) }] : []),
+    ...filters.seatChange.map((v) => ({ label: ({ midSeat: '중간 착석함', stoodAll: '끝까지 서서 이동', seatedAll: '끝까지 앉아서 이동', unconfirmed: '좌석 변화 미확인' })[v], clear: () => set({ seatChange: [] }) })),
+    ...filters.seatFinal.map((v) => ({ label: `최종 ${({ seated: '앉음', standing: '서 있음', unknown: '미확인' })[v]}`, clear: () => set({ seatFinal: [] }) })),
+    ...filters.cars.map((v) => ({ label: `${v}칸`, clear: () => set({ cars: [] }) })),
+    ...filters.doors.map((v) => ({ label: `${v}문`, clear: () => set({ doors: [] }) })),
+    ...filters.sides.map((v) => ({ label: SIDE_LABEL[v], clear: () => set({ sides: [] }) })),
+    ...filters.waitOrders.map((v) => ({ label: `대기 ${v}번째`, clear: () => set({ waitOrders: [] }) })),
+    ...filters.crowding.map((v) => ({ label: `혼잡도 ${CROWDING_LABEL[v]}`, clear: () => set({ crowding: [] }) })),
+    ...filters.delay.map((v) => ({ label: ({ yes: '지연 있음', no: '지연 없음', unrecorded: '지연 미기록' })[v], clear: () => set({ delay: [] }) })),
   ]
 
   return (
@@ -309,6 +331,27 @@ export function SearchPanel({ trips, events }: { trips: Trip[]; events: SeatEven
         <Search size={20} aria-hidden="true" />
         <input id="q" type="search" aria-label="검색" placeholder="노선·역·칸-문(10-3)·착석·메모" value={filters.q} onChange={(e) => set({ q: e.target.value })} />
       </div>
+      <div className="search-toolbar">
+        <button type="button" className="btn-small" aria-expanded={panel} aria-controls="search-filters" onClick={() => setPanel(!panel)}>
+          <SlidersHorizontal size={16} aria-hidden="true" /> 필터{filterCount > 0 ? ` ${filterCount}` : ''}
+          {panel ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+        </button>
+        <label htmlFor="sort" className="sr-only">정렬</label>
+          <select id="sort" value={sort} onChange={(e) => { const v = e.target.value as SortKey; setSort(v); if (v === 'timeAsc' || v === 'timeDesc') setGroup('time'); if (v === 'durationAsc' || v === 'durationDesc') setGroup('none') }}>
+            <option value="newest">최신순</option>
+            <option value="oldest">오래된순</option>
+            <option value="timeAsc">탑승 시각 빠른 순</option>
+            <option value="timeDesc">탑승 시각 늦은 순</option>
+            <option value="durationDesc">소요 시간 긴 순</option>
+            <option value="durationAsc">소요 시간 짧은 순</option>
+          </select>
+      </div>
+      {(count > 0 || sort !== 'newest') && <div className="chips active-search-filters" role="group" aria-label="적용 중인 조건">
+        {activeLabels.map((item) => <button type="button" className="chip is-on is-small" key={item.label} aria-label={`${item.label} 조건 해제`} onClick={item.clear}>{item.label} <X size={12} className="inline-icon" aria-hidden="true" /></button>)}
+        <button type="button" className="btn-text" onClick={reset}>조건 초기화</button>
+      </div>}
+
+      {panel && <div id="search-filters" className="search-filters">
       <details className="fold time-search-panel" open={timeOpen} onToggle={(e) => setTimeOpen(e.currentTarget.open)}>
         <summary>
           <span><Clock3 size={16} className="inline-icon" aria-hidden="true" /> 탑승 시간으로 찾기</span>
@@ -341,19 +384,10 @@ export function SearchPanel({ trips, events }: { trips: Trip[]; events: SeatEven
         <SearchMultiSelect label="하차역" options={sug.alight.map((value) => ({ value, label: value }))} values={filters.alightStations} onChange={(alightStations) => set({ alightStations })} searchable />
         <SearchMultiSelect<number> label="요일" options={WEEKDAY_NAMES.map((value, i) => ({ value: i, label: `${value}요일` }))} values={filters.weekdays} onChange={(weekdays) => set({ weekdays })} />
       </div>
-      {activeLabels.length > 0 && <div className="chips active-search-filters" aria-label="적용 중인 주요 조건">
-        {activeLabels.map((item, i) => <button type="button" className="chip is-on is-small" key={i} onClick={item.clear}>{item.label} <X size={12} className="inline-icon" /></button>)}
-      </div>}
-      <div className="row-between search-condition-actions">
-        <button type="button" className="btn-small" aria-expanded={open} aria-controls="adv-filters" onClick={() => setOpen(!open)}>
-          상세 조건 {open ? '접기' : '펼치기'}
-          {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-        </button>
-        <button type="button" className="btn-small" onClick={reset} disabled={count === 0 && sort === 'newest'}>
-          조건 초기화{count > 0 ? ` (${count})` : ''}
-        </button>
-      </div>
-
+      <button type="button" className="btn-small" aria-expanded={open} aria-controls="adv-filters" onClick={() => setOpen(!open)}>
+        상세 조건 {open ? '접기' : '펼치기'}
+        {open ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+      </button>
       {open && (
         <div id="adv-filters" className="adv" data-testid="adv-filters">
           <div className="field">
@@ -421,24 +455,13 @@ export function SearchPanel({ trips, events }: { trips: Trip[]; events: SeatEven
           />
         </div>
       )}
+      <button type="button" className="btn-primary" onClick={() => { setPanel(false); window.scrollTo({ top: 0 }) }}>{matches.length}건 보기</button>
+      </div>}
 
       <div className="result-head">
         <p className="muted small" role="status" data-testid="result-count">
           {matches.length === trips.length ? `전체 ${matches.length}건` : `${matches.length}건 일치 (전체 ${trips.length}건 중)`}
         </p>
-        <div className="field-row sort-row">
-          <label htmlFor="sort" className="field-label">
-            정렬
-          </label>
-          <select id="sort" value={sort} onChange={(e) => { const v = e.target.value as SortKey; setSort(v); if (v === 'timeAsc' || v === 'timeDesc') setGroup('time'); if (v === 'durationAsc' || v === 'durationDesc') setGroup('none') }}>
-            <option value="newest">최신순</option>
-            <option value="oldest">오래된순</option>
-            <option value="timeAsc">탑승 시각 빠른 순</option>
-            <option value="timeDesc">탑승 시각 늦은 순</option>
-            <option value="durationDesc">소요 시간 긴 순</option>
-            <option value="durationAsc">소요 시간 짧은 순</option>
-          </select>
-        </div>
       </div>
       <div className="search-result-options">
         <div className="seg" role="group" aria-label="결과 묶음">

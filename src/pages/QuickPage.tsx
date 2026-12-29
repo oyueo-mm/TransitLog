@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronDown, ChevronUp } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
 import { getSetting, saveTrip, setSetting, startRide, touchTemplate } from '../db/repo'
 import { suggestBoardFromPrevAlight, suggestObservations, suggestPositions, suggestRoutes, type RouteSuggestion, type SuggestedFields } from '../domain/recommend'
 import { canonicalName, formatTrainRoute, sameStation } from '../domain/stations'
@@ -25,7 +26,7 @@ import {
 import { Chip, ChipGroup, Section } from '../ui/common'
 import { toast, useAllEvents, useAllTrips, useNow, useOngoing, useTemplates } from '../ui/hooks'
 import { MidSeat } from '../ui/MidSeat'
-import { ExpressCard, LAST_KEY, nextExpress } from '../ui/ExpressCard'
+import { ExpressCard, LAST_KEY, nextExpress, toastRideStarted } from '../ui/ExpressCard'
 import { lineVar } from '../ui/LineBadge'
 import { TimeInput } from '../ui/TimeInput'
 import { OngoingPanel } from './OngoingPanel'
@@ -112,13 +113,20 @@ function StartPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [all, templates, mode, hm, observeHm, last, route.line])
 
+  // 첫 화면에서 '다른 경로로 타기'로 왔다면 방금 지나친 추천을 다시 앞세우지 않는다
+  const [params] = useSearchParams()
+  const wantsOther = params.has('other')
   // 바로 탑승 카드: 고른 경로 > 방금 내린 뒤 갈아탈 경로 > 이 요일·시간대에 자주 탄 경로
   const picked = !!(route.line || route.boardPlace)
   const express = useMemo(() => {
     if (observing || !trips) return null
     if (picked) return { fields: { ...route, mode }, title: '고른 경로로 바로 탑승', reason: null as string | null, templateId: undefined as string | undefined }
-    return nextExpress(all, templates ?? [], now, mode)
-  }, [observing, trips, picked, route, all, templates, mode, now])
+    return wantsOther ? null : nextExpress(all, templates ?? [], now, mode)
+  }, [observing, trips, picked, route, all, templates, mode, now, wantsOther])
+  const passed = useMemo(() => (wantsOther && !observing ? nextExpress(all, templates ?? [], now, mode)?.fields : undefined), [wantsOther, observing, all, templates, now, mode])
+  const choices = passed
+    ? suggestions.filter((s) => !(s.fields.line === passed.line && sameStation(s.fields.boardPlace, passed.boardPlace) && sameStation(s.fields.alightPlace, passed.alightPlace)))
+    : suggestions
 
   const line = route.line ?? null
   const boardPlace = route.boardPlace ?? null
@@ -141,6 +149,8 @@ function StartPanel() {
     setRoute({ ...pick(s.fields), mode: s.fields.mode ?? mode })
     setCopied(s.label)
     if (s.templateId) void touchTemplate(s.templateId)
+    // 고른 경로의 탑승 버튼은 맨 위 카드에 있다. 다시 찾아 올라가지 않게 보여 준다
+    if (!observing) window.scrollTo({ top: 0 })
   }
 
   const buildDraft = (route: Route = formRoute) => ({
@@ -205,10 +215,10 @@ function StartPanel() {
   const start = async () => {
     setBusy(true)
     try {
-      await startRide(buildDraft(), eventsToSave)
+      const trip = await startRide(buildDraft(), eventsToSave)
       await rememberLast()
       reset()
-      toast('탑승을 시작했습니다')
+      toastRideStarted(trip)
     } finally {
       setBusy(false)
     }
@@ -218,11 +228,11 @@ function StartPanel() {
     if (!express || busy) return
     setBusy(true)
     try {
-      await startRide({ ...buildDraft(express.fields), initialSeat: seat }, seat === 'standing' ? eventsToSave : [])
+      const trip = await startRide({ ...buildDraft(express.fields), initialSeat: seat }, seat === 'standing' ? eventsToSave : [])
       await rememberLast(express.fields)
       if (express.templateId) await touchTemplate(express.templateId)
       reset()
-      toast('탑승을 시작했습니다')
+      toastRideStarted(trip)
     } finally {
       setBusy(false)
     }
@@ -272,19 +282,19 @@ function StartPanel() {
 
       {express && <ExpressCard express={express} trips={all} events={evs} onStart={startExpress} />}
 
-      {suggestions.length > 0 && (
+      {choices.length > 0 && (
         <Section title={observing ? '이 시간대 추천' : '자주 타는 경로'}>
           <div className="route-list">
-            {(allRoutes ? suggestions : suggestions.slice(0, 3)).map((s) => (
+            {(allRoutes ? choices : choices.slice(0, 3)).map((s) => (
               <button key={s.key} type="button" className={`route-row ${copied === s.label ? 'is-on' : ''}`} style={lineVar(s.fields.line, s.fields.mode)} aria-pressed={copied === s.label} onClick={() => apply(s)}>
                 <span className="route-row-main">{s.label}</span>
                 <small>{s.reasons.slice(0, 2).join(' · ')}</small>
               </button>
             ))}
           </div>
-          {suggestions.length > 3 && !allRoutes && (
+          {choices.length > 3 && !allRoutes && (
             <button type="button" className="btn-text route-more" onClick={() => setAllRoutes(true)}>
-              {suggestions.length - 3}개 더 보기
+              {choices.length - 3}개 더 보기
             </button>
           )}
           {copied && (
@@ -442,7 +452,7 @@ function StartPanel() {
       </Section>
 
       {/* 11. 기록 저장 */}
-      <div className="startbar">
+      <div className={`startbar ${wantsOther && !picked ? 'is-idle' : ''}`}>
         {observing ? (
           <button type="button" className="btn-primary big" onClick={saveObservation} disabled={busy}>
             관찰 기록 저장

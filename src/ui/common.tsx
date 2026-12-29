@@ -171,8 +171,9 @@ export function ToastView({ toast: t }: { toast: ToastState | null }) {
           type="button"
           className="toast-action"
           onClick={async () => {
-            await t.action!.run()
+            // 먼저 닫는다: 되돌리지 못했을 때 run 이 띄우는 안내를 지우지 않도록
             clearToast()
+            await t.action!.run()
           }}
         >
           {t.action.label}

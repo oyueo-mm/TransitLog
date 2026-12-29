@@ -59,22 +59,24 @@ export function SeatMetric(props: { title: string; num: number; den: number; tot
           <TriangleAlert size={14} className="inline-icon" /> 전체의 {note.coveragePct}%만 판정 — 전체 착석률로 읽지 마세요{props.bias ? ` (${props.bias})` : ''}
         </dd>
       )}
-      <dd className="def">{props.def}</dd>
-      {excludedReasons.length > 0 && (
-        <dd>
-          <details>
-            <summary>제외된 {note.excluded}건의 이유</summary>
-            <ul className="plain small">
-              {excludedReasons.map(([label, n]) => (
-                <li key={label}>
-                  {label}: {n}건
-                </li>
-              ))}
-            </ul>
-            <p className="hint">제외된 기록은 ‘서서 감’도 ‘앉아서 감’도 아닌 미확인으로 두며 어느 쪽 통계에도 넣지 않습니다.</p>
-          </details>
-        </dd>
-      )}
+      <dd>
+        <details>
+          <summary>계산 기준{note.excluded > 0 ? `과 제외된 ${note.excluded}건의 이유` : ''}</summary>
+          <p className="def">{props.def}</p>
+          {excludedReasons.length > 0 && (
+            <>
+              <ul className="plain small">
+                {excludedReasons.map(([label, n]) => (
+                  <li key={label}>
+                    {label}: {n}건
+                  </li>
+                ))}
+              </ul>
+              <p className="hint">제외된 기록은 ‘서서 감’도 ‘앉아서 감’도 아닌 미확인으로 두며 어느 쪽 통계에도 넣지 않습니다.</p>
+            </>
+          )}
+        </details>
+      </dd>
     </div>
   )
 }

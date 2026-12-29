@@ -214,30 +214,6 @@ export function DayTimeline({ date, trips, events, today }: { date: string; trip
         <p className="muted">이 날짜에는 그래프로 그릴 이동 기록이 없습니다.</p>
       ) : (
         <>
-          <div className="tl-controls" role="group" aria-label="타임라인 보기 조절">
-            <button type="button" className="btn-small" aria-pressed={grouping === 'continuous'} onClick={() => setGrouping('continuous')}>연속 보기</button>
-            <button type="button" className="btn-small" aria-pressed={grouping === 'lines'} onClick={() => setGrouping('lines')}>노선별 보기</button>
-            <button type="button" className={`btn-small ${view === 'full' ? 'is-on' : ''}`} aria-pressed={view === 'full'} onClick={() => fit('full')}>
-              24시간 전체
-            </button>
-            <button type="button" className={`btn-small ${view === 'focus' ? 'is-on' : ''}`} aria-pressed={view === 'focus'} disabled={!hasItems} onClick={() => fit('focus')}>
-              이동 시간대
-            </button>
-            <button type="button" className="btn-small" aria-label="축소" onClick={() => zoom(1 / 1.25)} disabled={!canZoomOut}>
-              <Minus size={16} />
-            </button>
-            <button type="button" className="btn-small" aria-label="확대" onClick={() => zoom(1.25)} disabled={!canZoomIn}>
-              <Plus size={16} />
-            </button>
-            <button type="button" className="btn-small" aria-label="왼쪽으로 이동" onClick={() => pan(-width * 0.6)}>
-              <ChevronLeft size={16} />
-            </button>
-            <button type="button" className="btn-small" aria-label="오른쪽으로 이동" onClick={() => pan(width * 0.6)}>
-              <ChevronRight size={16} />
-            </button>
-          </div>
-          <p className="hint tl-gesture-hint">드래그로 이동 · 두 손가락 또는 Ctrl/⌘+휠로 확대 · 막대를 누르면 상세</p>
-
           {hasItems && (
             <div className="tl-frame">
               <div className="tl-rows" style={{ width: grouping === 'continuous' ? 42 : LABEL_COL }} aria-hidden="true">
@@ -323,6 +299,67 @@ export function DayTimeline({ date, trips, events, today }: { date: string; trip
             </div>
           )}
 
+          {detail && selected && (
+            <div className="card tl-detail" role="region" aria-label="선택한 탑승 상세" data-testid="tl-detail">
+              <div className="row-between">
+                <strong>{detail.title}</strong>
+                <button type="button" className="btn-text" onClick={() => setSelectedId(null)}>
+                  닫기
+                </button>
+              </div>
+              <dl className="tl-dl">
+                {detail.rows.map(([k, v]) => (
+                  <div key={k}>
+                    <dt>{k}</dt>
+                    <dd>{v}</dd>
+                  </div>
+                ))}
+              </dl>
+              {detail.segments.length > 0 && (
+                <ul className="plain small" aria-label="좌석 상태 구간">
+                  {detail.segments.map((s) => (
+                    <li key={s}>{s}</li>
+                  ))}
+                </ul>
+              )}
+              {selected.ticks.length > 0 && <p className="small muted">좌석 변화: {selected.ticks.map((t) => t.label).join(' → ')}</p>}
+              {detail.notes.length > 0 && (
+                <ul className="plain small tl-notes">
+                  {detail.notes.map((n) => (
+                    <li key={n}>• {n}</li>
+                  ))}
+                </ul>
+              )}
+              <Link className="btn-secondary" to={`/trip/${selected.id}`} state={{ from: location.pathname }}>
+                기록 수정으로 이동
+              </Link>
+            </div>
+          )}
+
+          <div className="tl-controls" role="group" aria-label="타임라인 보기 조절">
+            <button type="button" className="btn-small" aria-pressed={grouping === 'continuous'} onClick={() => setGrouping('continuous')}>연속 보기</button>
+            <button type="button" className="btn-small" aria-pressed={grouping === 'lines'} onClick={() => setGrouping('lines')}>노선별 보기</button>
+            <button type="button" className={`btn-small ${view === 'full' ? 'is-on' : ''}`} aria-pressed={view === 'full'} onClick={() => fit('full')}>
+              24시간 전체
+            </button>
+            <button type="button" className={`btn-small ${view === 'focus' ? 'is-on' : ''}`} aria-pressed={view === 'focus'} disabled={!hasItems} onClick={() => fit('focus')}>
+              이동 시간대
+            </button>
+            <button type="button" className="btn-small" aria-label="축소" onClick={() => zoom(1 / 1.25)} disabled={!canZoomOut}>
+              <Minus size={16} />
+            </button>
+            <button type="button" className="btn-small" aria-label="확대" onClick={() => zoom(1.25)} disabled={!canZoomIn}>
+              <Plus size={16} />
+            </button>
+            <button type="button" className="btn-small" aria-label="왼쪽으로 이동" onClick={() => pan(-width * 0.6)}>
+              <ChevronLeft size={16} />
+            </button>
+            <button type="button" className="btn-small" aria-label="오른쪽으로 이동" onClick={() => pan(width * 0.6)}>
+              <ChevronRight size={16} />
+            </button>
+          </div>
+          <p className="hint tl-gesture-hint">드래그로 이동 · 두 손가락 또는 Ctrl/⌘+휠로 확대 · 막대를 누르면 상세</p>
+
           {/* 범례: 색만으로 구분하지 않도록 패턴과 글자를 함께 쓴다 */}
           <details className="tl-legend-fold">
           <summary>범례·노선 색상</summary>
@@ -361,43 +398,6 @@ export function DayTimeline({ date, trips, events, today }: { date: string; trip
             </ul>
           )}
           </details>
-
-          {detail && selected && (
-            <div className="card tl-detail" role="region" aria-label="선택한 탑승 상세" data-testid="tl-detail">
-              <div className="row-between">
-                <strong>{detail.title}</strong>
-                <button type="button" className="btn-text" onClick={() => setSelectedId(null)}>
-                  닫기
-                </button>
-              </div>
-              <dl className="tl-dl">
-                {detail.rows.map(([k, v]) => (
-                  <div key={k}>
-                    <dt>{k}</dt>
-                    <dd>{v}</dd>
-                  </div>
-                ))}
-              </dl>
-              {detail.segments.length > 0 && (
-                <ul className="plain small" aria-label="좌석 상태 구간">
-                  {detail.segments.map((s) => (
-                    <li key={s}>{s}</li>
-                  ))}
-                </ul>
-              )}
-              {selected.ticks.length > 0 && <p className="small muted">좌석 변화: {selected.ticks.map((t) => t.label).join(' → ')}</p>}
-              {detail.notes.length > 0 && (
-                <ul className="plain small tl-notes">
-                  {detail.notes.map((n) => (
-                    <li key={n}>• {n}</li>
-                  ))}
-                </ul>
-              )}
-              <Link className="btn-secondary" to={`/trip/${selected.id}`} state={{ from: location.pathname }}>
-                기록 수정으로 이동
-              </Link>
-            </div>
-          )}
 
           {model.untimed.length > 0 && (
             <div className="tl-untimed" data-testid="tl-untimed">

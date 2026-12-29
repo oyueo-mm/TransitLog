@@ -53,7 +53,7 @@ test('빠른 기록에서 예정역 설정 → 원터치 하차 → 오늘 기�
   await page.getByLabel('하차역 직접 입력', { exact: true }).fill('별사탕역')
   await page.getByRole('group', { name: '탑승 시점 좌석', exact: true }).getByRole('button', { name: '앉아서', exact: true }).click()
   await page.getByRole('button', { name: '저장', exact: true }).click()
-  await expect(page.getByRole('heading', { name: /10월 23일/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '오늘의 기록' })).toBeVisible() // 들어온 화면으로 돌아온다
   expect((await readDb<Trip>(page, 'trips'))[0]).toMatchObject({ ongoing: false, alightPlace: '별사탕역', alightTime: '12:40', initialSeat: 'seated' })
 })
 

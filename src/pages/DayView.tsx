@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { addDays, formatDuration, nowHm, parseDate, todayStr, weekdayKo } from '../domain/time'
 import { dayTotals } from '../domain/seat'
 import { sortTrips, saveDay } from '../db/repo'
@@ -88,6 +88,7 @@ function DayTimes({ date, day, totals }: { date: string; day: DayLog | undefined
 
 export function DayView({ date, showNav, lead }: { date: string; showNav?: boolean; lead?: ReactNode }) {
   const nav = useNavigate()
+  const { pathname } = useLocation()
   const trips = useTripsOn(date)
   const events = useAllEvents()
   const day = useDay(date)
@@ -108,14 +109,21 @@ export function DayView({ date, showNav, lead }: { date: string; showNav?: boole
       <header className="page-head">
         {showNav ? (
           <div className="datenav">
-            <button className="btn-icon" aria-label="전날" onClick={() => nav(`/day/${addDays(date, -1)}`)}>
+            <button className="btn-icon" aria-label="전날" onClick={() => nav(`/day/${addDays(date, -1)}`, { replace: true })}>
               <ChevronLeft size={22} aria-hidden="true" />
             </button>
             <div>
               <h1>{dateTitle(date)}</h1>
-              <div className="muted small">{date.slice(0, 4)}년</div>
+              <div className="day-sub">
+              <span className="muted small">{date.slice(0, 4)}년</span>
+              {!isToday && (
+                <Link className="btn-text" to="/">
+                  오늘로 이동
+                </Link>
+              )}
+              </div>
             </div>
-            <button className="btn-icon" aria-label="다음날" onClick={() => nav(`/day/${addDays(date, 1)}`)}>
+            <button className="btn-icon" aria-label="다음날" onClick={() => nav(`/day/${addDays(date, 1)}`, { replace: true })}>
               <ChevronRight size={22} aria-hidden="true" />
             </button>
           </div>
@@ -170,7 +178,7 @@ export function DayView({ date, showNav, lead }: { date: string; showNav?: boole
         ) : (
           <div className="timeline">
             {shown.map((t) => (
-              <TripCard key={t.id} trip={t} events={evByTrip.get(t.id) ?? []} to={`/trip/${t.id}`} />
+              <TripCard key={t.id} trip={t} events={evByTrip.get(t.id) ?? []} to={`/trip/${t.id}`} linkState={{ from: pathname }} />
             ))}
           </div>
         )}
