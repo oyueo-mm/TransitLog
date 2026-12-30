@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { lastAlight, rankedValues, suggestBoardFromPrevAlight, suggestPositions, suggestRoutes, suggestTransfer } from '../src/domain/recommend'
+import { nearStation } from '../src/domain/stations'
 import type { RouteTemplate } from '../src/domain/types'
 import { mkTrip } from './helpers'
 
@@ -102,9 +103,33 @@ describe('마지막 하차 위치를 반영한 추천', () => {
     expect(s.reasons[0]).toBe('마지막 하차역에서 출발')
   })
 
-  it('내린 지 오래되면 가산점만 준다: 비슷하게 탄 경로는 앞서고, 드물게 탄 경로는 시간대가 맞는 경로를 넘지 못한다', () => {
+  it('오늘 내렸으면 몇 시간이 지나도 그 역에서 출발하는 경로가 먼저다', () => {
     const alighted = ride(TODAY, '라역', '마역', '08:00', '08:40')
-    expect(first([...commute, ...many(20, '마역', '가역', '19:00', '19:20'), alighted], '14:00').fields.boardPlace).toBe('마역')
+    expect(first([...commute, ...many(2, '마역', '가역', '19:00', '19:20'), alighted], '14:00').fields.boardPlace).toBe('마역')
+  })
+
+  it('같은 역에서 출발하는 경로끼리는 시간대와 횟수로 고른다', () => {
+    const trips = [...many(9, '마역', '가역', '08:50', '09:10'), ...many(6, '마역', '사역', '19:00', '19:20'), ...many(2, '마역', '아역', '19:00', '19:20')]
+    expect(first([...trips, ride(TODAY, '라역', '마역', '08:00', '08:40')], '19:10').fields.alightPlace).toBe('사역')
+  })
+
+  it('하차역을 몰라도, 이 시간대에 탄 적 없는 경로가 횟수만으로 이 시간대의 경로를 이기지 못한다', () => {
+    const trips = [...many(50, '가역', '나역', '08:00', '08:20'), ...many(3, '마역', '바역', '19:00', '19:20'), ...many(40, '마역', '바역', '16:00', '16:20')]
+    expect(first(trips, '19:16').fields.boardPlace).toBe('마역')
+  })
+
+  it('출구나 정류장까지 적은 하차 장소도 그 역으로 본다', () => {
+    const trips = [...commute, ...many(2, '고래언덕역', '다역', '19:00', '19:20')]
+    for (const place of ['고래언덕역 2번 출구', '고래언덕역(중앙차로)', '고래언덕역.시장앞']) {
+      expect(first([...trips, ride(TODAY, '라역', place, '08:00', '08:40')], '14:00').fields.boardPlace).toBe('고래언덕역')
+    }
+    expect(nearStation('별빛역사공원역', '별빛역')).toBe(false)
+    expect(nearStation(null, null)).toBe(false)
+  })
+
+  it('어제 내린 역은 가산점만 준다: 비슷하게 탄 경로는 앞서고, 드물게 탄 경로는 시간대가 맞는 경로를 넘지 못한다', () => {
+    const alighted = ride('2026-03-08', '라역', '마역', '20:00', '20:40')
+    expect(first([...commute, ...many(20, '마역', '가역', '14:40', '15:00'), alighted], '14:00').fields.boardPlace).toBe('마역')
     expect(first([...commute, ...many(2, '마역', '가역', '19:00', '19:20'), alighted], '14:00').fields.boardPlace).toBe('가역')
   })
 
@@ -123,10 +148,11 @@ describe('마지막 하차 위치를 반영한 추천', () => {
     expect(lastAlight([a, { ...ride(TODAY, '나역', '다역', '08:35', '08:50'), kind: 'observed' }], TODAY, '09:00')?.place).toBe('나역')
   })
 
-  it('어제 내린 곳은 쓰지 않되, 자정을 넘겨 방금 내렸으면 쓴다', () => {
+  it('어제 내린 곳까지만 쓰고, 그보다 오래됐거나 아직 오지 않은 시각은 쓰지 않는다', () => {
     const night = ride('2026-03-08', '가역', '나역', '23:30', '23:50')
     expect(lastAlight([night], TODAY, '00:10')).toEqual({ place: '나역', minutesAgo: 20 })
-    expect(lastAlight([night], TODAY, '08:00')).toBeNull()
+    expect(lastAlight([night], TODAY, '08:00')).toEqual({ place: '나역', minutesAgo: 490 })
+    expect(lastAlight([{ ...night, date: '2026-03-07' }], TODAY, '08:00')).toBeNull()
     expect(lastAlight([ride('2026-03-08', '가역', '나역', '23:50', '00:15')], TODAY, '00:20')).toEqual({ place: '나역', minutesAgo: 5 })
     expect(lastAlight([ride(TODAY, '가역', '나역', '18:00', '18:30')], TODAY, '08:00')).toBeNull()
   })

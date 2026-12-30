@@ -22,6 +22,19 @@ export function sameStation(a: string | null | undefined, b: string | null | und
 }
 
 /**
+ * 같은 역 앞인지. 버스 정류장이나 출구까지 적은 이름도 그 역으로 본다
+ * ('고래언덕역 2번 출구' = '고래언덕역(중앙차로)' = '고래언덕'). 지금 있는 곳을 짐작하는 추천에만 쓰고, 기록을 합칠 때는 sameStation 을 쓴다.
+ */
+export function nearStation(a: string | null | undefined, b: string | null | undefined): boolean {
+  const base = (name: string | null | undefined) => {
+    const s = (name ?? '').normalize('NFC').replace(/\s+/g, '').replace(/(?<=.)[(.,·/].*$/, '')
+    // '…역사문화공원역'처럼 이름 안에 든 '역사'에서는 자르지 않는다
+    return stationKey(/^.{2,}?역(?!사)/.exec(s)?.[0] ?? s)
+  }
+  return sameStation(a, b) || (base(a) !== '' && base(a) === base(b))
+}
+
+/**
  * 직접 입력한 이름을 이미 쓰는 표기로 맞춘다. 알려진 표기가 없으면 입력한 그대로(앞뒤 공백만 정리) 둔다.
  * 예: '고래언덕' → 알려진 목록에 '고래언덕역'이 있으면 '고래언덕역'
  */
