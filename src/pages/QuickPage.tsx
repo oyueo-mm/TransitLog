@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronUp } from 'lucide-react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { getSetting, saveTrip, setSetting, startRide, touchTemplate } from '../db/repo'
-import { lastAlight, suggestBoardFromPrevAlight, suggestObservations, suggestPositions, suggestRoutes, type RouteSuggestion, type SuggestedFields } from '../domain/recommend'
-import { canonicalName, formatTrainRoute, sameStation } from '../domain/stations'
+import { lastAlight, lastRide, suggestBoardFromPrevAlight, suggestObservations, suggestPositions, suggestRoutes, type RouteSuggestion, type SuggestedFields } from '../domain/recommend'
+import { canonicalName, formatTrainRoute, nearStation, sameStation } from '../domain/stations'
 import { knownStations, suggestSeatPlaces } from '../domain/suggest'
 import { nowHm, todayStr } from '../domain/time'
 import {
@@ -93,6 +93,18 @@ function StartPanel() {
     })
   }, [])
 
+  // 처음 열 때 한 번만, 지금 가장 추천하는 경로의 교통수단으로 시작한다. 보고 있는 동안에는 저절로 바뀌지 않는다
+  const modeChosen = useRef(false)
+  useEffect(() => {
+    if (!trips || !templates || modeChosen.current) return
+    modeChosen.current = true
+    const best = nextExpress(trips, templates, new Date())?.fields.mode
+    if (best && best !== 'subway') {
+      setMode(best)
+      setRoute({ mode: best })
+    }
+  }, [trips, templates])
+
   const all = useMemo(() => trips ?? [], [trips])
   const evs = useMemo(() => allEvents ?? [], [allEvents])
   const hm = nowHm()
@@ -107,7 +119,7 @@ function StartPanel() {
         const item: RouteSuggestion = { key: 'last', label: routeLabelOf(last) || '지난번 경로', fields: last, count: 0, score: 99, reasons: ['마지막 사용'] }
         // 이미 다른 역에 내렸다면 지난번에 탄 역은 지금 있는 곳이 아니므로 뒤로 보낸다
         const from = lastAlight(all, todayStr(), hm)
-        if (from && !sameStation(last.boardPlace, from.place)) list.push(item)
+        if (from && !nearStation(last.boardPlace, from.place)) list.push(item)
         else list.unshift(item)
       }
     }
@@ -134,7 +146,10 @@ function StartPanel() {
 
   const line = route.line ?? null
   const boardPlace = route.boardPlace ?? null
-  const prevAlight = suggestBoardFromPrevAlight(all, todayStr(), hm)
+  const prevAlight = suggestBoardFromPrevAlight(all, todayStr(), hm, 1439)
+  // 마지막 탑승의 하차역이 비어 있으면 지금 있는 역을 몰라 추천이 빗나간다. 추정하지 않고 적을 곳을 알려 준다
+  const prevRide = observing ? null : lastRide(all, todayStr(), hm)?.trip
+  const noAlight = prevRide && prevRide.date === todayStr() && !prevRide.ongoing && !prevRide.alightPlace ? prevRide : null
   const positions = mode === 'subway' ? suggestPositions(all, line, boardPlace, 4) : []
   const seatPlaces = useMemo(() => suggestSeatPlaces(all, evs, { line, mode }), [all, evs, line, mode])
   const known = useMemo(() => knownStations(all, evs), [all, evs])
@@ -144,11 +159,13 @@ function StartPanel() {
     setCopied(null)
   }
   const switchMode = (m: Mode) => {
+    modeChosen.current = true
     setMode(m)
     setRoute({ mode: m })
     setCopied(null)
   }
   const apply = (s: RouteSuggestion) => {
+    modeChosen.current = true
     setMode(s.fields.mode ?? mode)
     setRoute({ ...pick(s.fields), mode: s.fields.mode ?? mode })
     setCopied(s.label)
@@ -277,7 +294,7 @@ function StartPanel() {
       {/* 1. 지하철 / 버스 */}
       <div className="seg" role="group" aria-label="교통수단">
         {(Object.keys(MODE_LABEL) as Mode[]).map((m) => (
-          <button key={m} className={`seg-btn ${mode === m ? 'is-on' : ''}`} aria-pressed={mode === m} onClick={() => switchMode(m)}>
+          <button key={m} type="button" className={`seg-btn ${mode === m ? 'is-on' : ''}`} aria-pressed={mode === m} onClick={() => switchMode(m)}>
             {MODE_LABEL[m]}
           </button>
         ))}
@@ -285,6 +302,11 @@ function StartPanel() {
       </div>
 
       {express && <ExpressCard express={express} trips={all} events={evs} onStart={startExpress} />}
+      {noAlight && (
+        <p className="hint">
+          마지막 탑승의 하차 장소가 비어 있어 내린 곳을 추천에 쓰지 못했어요. <Link to={`/trip/${noAlight.id}`}>하차 장소 적기</Link>
+        </p>
+      )}
 
       {choices.length > 0 && (
         <Section title={observing ? '이 시간대 추천' : '자주 타는 경로'}>

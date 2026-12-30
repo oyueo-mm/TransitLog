@@ -1,5 +1,5 @@
 import { clockGap, dateStr, parseDate, parseHm, weekdayIndex, diffMinutes } from './time'
-import { sameStation, stationKey } from './stations'
+import { nearStation, sameStation, stationKey } from './stations'
 import type { Mode, RouteTemplate, Trip, TripDraft } from './types'
 
 /**
@@ -84,38 +84,43 @@ function routeFields(g: Trip[]): SuggestedFields {
   }
 }
 
-/** 내린 지 이 시간(분) 안이면 아직 그 역 근처에 있다고 본다 */
+/** 자정을 넘겼어도 내린 지 이 시간(분) 안이면 오늘 내린 것처럼 본다 */
 const JUST_ALIGHTED_MINUTES = 180
 
-/**
- * 오늘 마지막으로 내린 곳과 그 뒤로 지난 시간(분).
- * 가장 최근 탑승의 하차역을 모르거나 아직 타고 있으면, 더 이전 하차역으로 대신하지 않고 null 을 돌려준다.
- * 어제 내린 곳은 쓰지 않는다(밤사이 기록 없이 이동했을 수 있고, 하루의 첫 탑승은 시간대가 더 잘 맞힌다).
- * 단 자정을 넘겨도 방금 내렸다면 쓴다.
- */
-export function lastAlight(trips: Trip[], today: string, nowHm: string): { place: string; minutesAgo: number } | null {
+/** 어제부터 지금까지 가장 최근에 탄 기록과, 내린 뒤 지난 시간(분). 하차 시각을 모르면 탄 시각부터 센다 */
+export function lastRide(trips: Trip[], today: string, nowHm: string): { trip: Trip; minutesAgo: number } | null {
   const now = parseHm(nowHm)
   if (now === null) return null
   const day0 = parseDate(today).getTime()
-  let last: { trip: Trip; ago: number } | null = null
+  let last: { trip: Trip; minutesAgo: number } | null = null
   for (const t of rides(trips)) {
     const start = parseHm(t.boardTime) ?? parseHm(t.alightTime)
     if (start === null) continue
     const day = Math.round((parseDate(t.date).getTime() - day0) / 86_400_000)
     const ago = now - (day * 1440 + start + (diffMinutes(t.boardTime, t.alightTime) ?? 0))
-    if (ago < 0 || (ago > now && ago > JUST_ALIGHTED_MINUTES)) continue
-    if (!last || ago < last.ago || (ago === last.ago && t.createdAt > last.trip.createdAt)) last = { trip: t, ago }
+    if (ago < 0 || ago > now + 1440) continue
+    if (!last || ago < last.minutesAgo || (ago === last.minutesAgo && t.createdAt > last.trip.createdAt)) last = { trip: t, minutesAgo: ago }
   }
+  return last
+}
+
+/**
+ * 마지막으로 내린 곳과 그 뒤로 지난 시간(분). 어제 기록까지만 본다.
+ * 가장 최근 탑승의 하차역을 모르거나 아직 타고 있으면, 더 이전 하차역으로 대신하지 않고 null 을 돌려준다.
+ */
+export function lastAlight(trips: Trip[], today: string, nowHm: string): { place: string; minutesAgo: number } | null {
+  const last = lastRide(trips, today, nowHm)
   if (!last || last.trip.ongoing || !last.trip.alightPlace) return null
-  return { place: last.trip.alightPlace, minutesAgo: last.ago }
+  return { place: last.trip.alightPlace, minutesAgo: last.minutesAgo }
 }
 
 /**
  * 같은 요일·비슷한 시간대에 자주 탄 경로를 우선하는 경로 추천.
  * 점수 = 이용 횟수 + 같은 요일 가산 + 현재 시각과 ±60분 이내 가산 + 최근성 + 평소 타는 시각에 가까운 정도
  * (한 시간 안에 이어 타는 구간끼리는 횟수가 같아서, 지금 시각에 가까운 쪽을 먼저 보여 준다)
- * 오늘 마지막으로 내린 역에서 출발하는 경로는 최고 점수에 비례해 더한다. 방금 내렸으면 항상 맨 앞이고,
- * 시간이 지나면 기록 없이 다른 곳으로 갔을 수 있으므로 절반만 더한다.
+ * 지금 시각의 ±60분 안에 탄 적이 없는 경로는 절반만 친다(다른 시간대에 많이 탄 횟수가 시간대를 이기지 않게).
+ * 마지막으로 내린 역에서 출발하는 경로는 최고 점수에 비례해 더한다. 오늘 내렸으면 몇 시간이 지났든 항상 맨 앞이고,
+ * 어제 내렸으면 밤사이 기록 없이 이동했을 수 있으므로 절반만 더한다.
  */
 export function suggestRoutes(trips: Trip[], templates: RouteTemplate[], ctx: RecommendContext, limit = 6): RouteSuggestion[] {
   const nowMin = parseHm(ctx.nowHm)
@@ -148,7 +153,8 @@ export function suggestRoutes(trips: Trip[], templates: RouteTemplate[], ctx: Re
     const latest = g.reduce((a, b) => (a.createdAt > b.createdAt ? a : b))
     const ageDays = Math.max(0, (nowMs - latest.createdAt) / 86_400_000)
     const recency = Math.max(0, 1 - ageDays / 60)
-    const score = g.length + sameWd * 2 + sameTime * 2 + recency * 2 + (closeness / g.length) * 4
+    const offHours = nowMin !== null && !sameTime && g.some((t) => t.boardTime)
+    const score = (g.length + sameWd * 2 + sameTime * 2 + recency * 2 + (closeness / g.length) * 4) * (offHours ? 0.5 : 1)
     const reasons: string[] = []
     if (sameWd && sameTime) reasons.push('같은 요일·시간대')
     else if (sameTime) reasons.push('비슷한 시간대')
@@ -190,9 +196,10 @@ export function suggestRoutes(trips: Trip[], templates: RouteTemplate[], ctx: Re
   }
   const from = lastAlight(trips, dateStr(ctx.now), ctx.nowHm)
   if (from) {
-    const bonus = Math.max(0, ...out.map((o) => o.score)) * (from.minutesAgo <= JUST_ALIGHTED_MINUTES ? 1 : 0.5)
+    const today = from.minutesAgo <= Math.max(nowMin ?? 0, JUST_ALIGHTED_MINUTES)
+    const bonus = Math.max(0, ...out.map((o) => o.score)) * (today ? 1 : 0.5)
     for (const o of out) {
-      if (!sameStation(o.fields.boardPlace, from.place)) continue
+      if (!nearStation(o.fields.boardPlace, from.place)) continue
       o.score += bonus
       o.reasons.unshift('마지막 하차역에서 출발')
     }

@@ -70,6 +70,39 @@ test('마지막 하차역: 더 자주 탄 경로가 있어도 방금 내린 역�
   await expectLayoutOk(page, '마지막 하차역 추천')
 })
 
+test('마지막 하차역: 아침에 내렸어도 저녁에 그 역에서 출발하는 경로를 추천하고, 하차역이 비어 있으면 적을 곳을 알려 준다', async ({ page }) => {
+  await at(page, '2026-03-09T19:16:00+09:00')
+  const h = history()
+  for (const date of ['2026-02-24', '2026-03-03']) h.trips.push(fakeTrip({ date, line: '2호선', boardPlace: '사아역', alightPlace: '다라역', boardTime: '19:00', alightTime: '19:14' }))
+  const morning = fakeTrip({ date: '2026-03-09', line: '2호선', boardPlace: '다라역', alightPlace: '사아역 2번 출구', boardTime: '08:36', alightTime: '08:50' })
+  await restoreBackup(page, { ...h, trips: [...h.trips, morning] })
+  await gotoApp(page, 'quick')
+  const card = page.getByRole('region', { name: '바로 탑승' })
+  await expect(card).toContainText(/2호선\s*사아역 → 다라역/)
+  await expect(card).toContainText('마지막 하차역에서 출발')
+  await expect(page.getByRole('link', { name: '하차 장소 적기' })).toHaveCount(0)
+
+  await restoreBackup(page, { trips: [fakeTrip({ ...morning, id: 'no-alight', alightPlace: null, boardTime: '09:00', alightTime: '09:10' })] })
+  await gotoApp(page, 'quick')
+  await expectLayoutOk(page, '하차 장소 안내')
+  await page.getByRole('link', { name: '하차 장소 적기' }).click()
+  await expect(page).toHaveURL(/#\/trip\/no-alight/)
+})
+
+test('빠른 기록은 지금 가장 추천하는 경로의 교통수단으로 시작하고, 직접 바꾸면 그대로 둔다', async ({ page }) => {
+  await at(page, '2026-03-09T19:16:00+09:00')
+  const h = history()
+  for (const date of ['2026-02-24', '2026-03-02', '2026-03-03']) h.trips.push(fakeTrip({ date, mode: 'bus', line: '77', boardPlace: '사아역 정류장', alightPlace: '별빛마을', boardTime: '19:10', alightTime: '19:30' }))
+  await restoreBackup(page, h)
+  await gotoApp(page, 'quick')
+  const mode = page.getByRole('group', { name: '교통수단' })
+  await expect(mode.getByRole('button', { name: '버스' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('region', { name: '바로 탑승' })).toContainText(/77\s*사아역 정류장 → 별빛마을/)
+  await mode.getByRole('button', { name: '지하철' }).click()
+  await expect(page.getByRole('region', { name: '바로 탑승' })).toContainText(/호선/)
+  await expect(mode.getByRole('button', { name: '지하철' })).toHaveAttribute('aria-pressed', 'true')
+})
+
 test('기록이 없으면 바로 탑승 카드를 보여 주지 않는다', async ({ page }) => {
   await gotoApp(page, 'quick')
   await expect(page.getByRole('button', { name: '지금 탑승' })).toBeVisible()
