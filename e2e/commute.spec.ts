@@ -84,6 +84,7 @@ test('마지막 하차역: 아침에 내렸어도 저녁에 그 역에서 출발
 
   await restoreBackup(page, { trips: [fakeTrip({ ...morning, id: 'no-alight', alightPlace: null, boardTime: '09:00', alightTime: '09:10' })] })
   await gotoApp(page, 'quick')
+  await expect(page.getByRole('link', { name: '하차 장소 적기' })).toBeVisible()
   await expectLayoutOk(page, '하차 장소 안내')
   await page.getByRole('link', { name: '하차 장소 적기' }).click()
   await expect(page).toHaveURL(/#\/trip\/no-alight/)

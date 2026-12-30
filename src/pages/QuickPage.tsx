@@ -304,7 +304,7 @@ function StartPanel() {
       {express && <ExpressCard express={express} trips={all} events={evs} onStart={startExpress} />}
       {noAlight && (
         <p className="hint">
-          마지막 탑승의 하차 장소가 비어 있어 내린 곳을 추천에 쓰지 못했어요. <Link to={`/trip/${noAlight.id}`}>하차 장소 적기</Link>
+          마지막 탑승의 하차 장소가 비어 있어 내린 곳을 추천에 쓰지 못했어요. <Link className="btn-text" to={`/trip/${noAlight.id}`}>하차 장소 적기</Link>
         </p>
       )}
 

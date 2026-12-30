@@ -85,13 +85,17 @@ test.describe('하차 알림', () => {
     await page.evaluate(() => navigator.serviceWorker.ready)
     await page.reload()
     await page.waitForFunction(() => !!navigator.serviceWorker.controller)
-    const got = page.evaluate(() => new Promise<string>((r) => navigator.serviceWorker.addEventListener('message', (e) => e.data?.type === 'ride' && r(e.data.hash))))
+    // 듣기 시작한 것을 확인하고 나서 알림을 누른다. 기다리지 않으면 메시지가 먼저 지나가 버릴 수 있다
+    await page.evaluate(() => {
+      const w = window as unknown as { rideHash: Promise<string> }
+      w.rideHash = new Promise((r) => navigator.serviceWorker.addEventListener('message', (e) => e.data?.type === 'ride' && r(e.data.hash)))
+    })
     const sw = context.serviceWorkers()[0]
     await sw.evaluate(() => {
       const e = Object.assign(new Event('notificationclick'), { action: 'alight', notification: { data: { type: 'ride', id: 'x1' }, close() {} }, waitUntil: (p: Promise<unknown>) => void p.catch(() => undefined) })
       self.dispatchEvent(e)
     })
-    expect(await got).toMatch(/^#\/quick\?alight=x1&at=\d\d:\d\d$/)
+    expect(await page.evaluate(() => (window as unknown as { rideHash: Promise<string> }).rideHash)).toMatch(/^#\/quick\?alight=x1&at=\d\d:\d\d$/)
   })
 
   test('알림을 끄면 예상 시각이 지나도 울리지 않는다', async ({ page }) => {
